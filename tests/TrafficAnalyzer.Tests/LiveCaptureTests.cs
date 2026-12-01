@@ -1,0 +1,64 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.SignalR.Client;
+using TrafficAnalyzer.Core;
+using TrafficAnalyzer.Storage;
+using Xunit;
+
+namespace TrafficAnalyzer.Tests;
+
+public sealed class LiveFactAttribute : FactAttribute
+{
+    public LiveFactAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ANALYZER_TEST_URL")))
+            Skip = "Set ANALYZER_TEST_URL to a running capture-enabled test backend.";
+    }
+}
+
+public class LiveCaptureTests
+{
+    [LiveFact]
+    public async Task LoopbackCapturePublishesSnapshotAndSavesReport()
+    {
+        using var client = new HttpClient {
+            BaseAddress = new Uri(Environment.GetEnvironmentVariable("ANALYZER_TEST_URL")!)
+        };
+        await using var hub = new HubConnectionBuilder()
+            .WithUrl(new Uri(client.BaseAddress, "/hubs/traffic")).Build();
+        var options = new { interfaceName = "lo", filter = "icmp and host 127.0.0.1" };
+        var response = await client.PostAsJsonAsync("/api/captures", options);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var started = (await response.Content.ReadFromJsonAsync<CaptureSnapshot>())!;
+        var stopPath = $"/api/captures/{started.SessionId}/stop";
+        CaptureSnapshot observed;
+        try
+        {
+            var received = new TaskCompletionSource<CaptureSnapshot>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            using var subscription = hub.On<CaptureSnapshot>("snapshot", item =>
+            {
+                if (item.SessionId == started.SessionId && item.Packets >= 4)
+                    received.TrySetResult(item);
+            });
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            await hub.StartAsync(timeout.Token);
+            Assert.Equal(HttpStatusCode.Conflict,
+                (await client.PostAsJsonAsync("/api/captures", options)).StatusCode);
+            using var ping = Process.Start("ping", "-c 2 -w 5 127.0.0.1")!;
+            await ping.WaitForExitAsync(timeout.Token);
+            Assert.Equal(0, ping.ExitCode);
+            observed = await received.Task.WaitAsync(timeout.Token);
+            Assert.True(observed.CapturedBytes > 0);
+        }
+        finally
+        {
+            (await client.PostAsync(stopPath, null)).EnsureSuccessStatusCode();
+        }
+        var report = await client.GetFromJsonAsync<SavedReport>($"/api/reports/{started.SessionId}");
+        Assert.Equal(started.SessionId, report!.Id);
+        Assert.True(report.Packets >= observed.Packets);
+        Assert.True(report.CapturedBytes >= observed.CapturedBytes);
+    }
+}

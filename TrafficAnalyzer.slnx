@@ -5,4 +5,7 @@
     <Project Path="src/TrafficAnalyzer.Storage/TrafficAnalyzer.Storage.csproj" />
     <Project Path="src/TrafficAnalyzer.Web/TrafficAnalyzer.Web.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TrafficAnalyzer.Tests/TrafficAnalyzer.Tests.csproj" />
+  </Folder>
 </Solution>
