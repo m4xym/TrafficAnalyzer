@@ -9,7 +9,8 @@ public delegate ICaptureSource OpenCapture(string name, string? filter);
 public sealed record CaptureStatus(Guid? SessionId, string State, string? Filter = null);
 
 // Device ownership and database commits are serialized; packet callbacks use only the session.
-public sealed class CaptureCoordinator(IDbContextFactory<ReportDb> databases, OpenCapture open) : IDisposable
+public sealed class CaptureCoordinator(IDbContextFactory<ReportDb> databases, OpenCapture open,
+    ILogger<CaptureCoordinator> logger) : IDisposable
 {
     private readonly object gate = new();
     private ICaptureSource? active;
@@ -25,7 +26,9 @@ public sealed class CaptureCoordinator(IDbContextFactory<ReportDb> databases, Op
                 throw new CaptureConflict("Stop and save the current session first.");
             active = open(name, requestedFilter);
             filter = requestedFilter;
-            return active.Session.Snapshot();
+            var snapshot = active.Session.Snapshot();
+            logger.LogInformation("Capture {SessionId} started on {InterfaceName}", snapshot.SessionId, name);
+            return snapshot;
         }
     }
 
@@ -79,6 +82,8 @@ public sealed class CaptureCoordinator(IDbContextFactory<ReportDb> databases, Op
                 db.Reports.Add(report);
                 db.SaveChanges();
                 pending = null;
+                logger.LogInformation("Saved live capture {SessionId} on {InterfaceName}: {Packets} packets, {CapturedBytes} bytes",
+                    id, report.InterfaceName, report.Packets, report.CapturedBytes);
                 return report;
             }
             catch (Exception ex) when (pending?.Id == id)

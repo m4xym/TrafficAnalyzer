@@ -10,7 +10,7 @@ internal static class OfflineImport
     public const long MaxBytes = 512L * 1024 * 1024;
 
     public static async Task<IResult> Handle(HttpRequest request, string? name,
-        IDbContextFactory<ReportDb> databases, CancellationToken cancellation)
+        IDbContextFactory<ReportDb> databases, ILogger<ReportDb> logger, CancellationToken cancellation)
     {
         if (request.ContentLength > MaxBytes) return Results.StatusCode(413);
         var label = Path.GetFileName(name ?? "capture");
@@ -39,12 +39,15 @@ internal static class OfflineImport
             }
             catch (Exception ex) when (ex is PcapException or InvalidDataException)
             {
+                logger.LogWarning(ex, "Rejected unreadable capture file {CaptureName}", label);
                 return Results.UnprocessableEntity(new { error = "Invalid or unsupported capture file." });
             }
 
             await using var db = await databases.CreateDbContextAsync(cancellation);
             db.Reports.Add(report);
             await db.SaveChangesAsync(cancellation);
+            logger.LogInformation("Imported {CaptureName} as report {ReportId}: {Packets} packets, {CapturedBytes} bytes",
+                label, report.Id, report.Packets, report.CapturedBytes);
             return Results.Created($"/api/reports/{report.Id}", report);
         }
         finally

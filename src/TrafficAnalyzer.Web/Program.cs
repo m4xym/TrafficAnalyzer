@@ -32,7 +32,7 @@ using (var db = app.Services.GetRequiredService<IDbContextFactory<ReportDb>>()
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapGet("/api/interfaces", () => LiveCapture.Interfaces());
 
-app.MapPost("/api/captures", IResult (StartCapture request, CaptureCoordinator captures) =>
+app.MapPost("/api/captures", IResult (StartCapture request, CaptureCoordinator captures, ILogger<CaptureCoordinator> logger) =>
 {
     if (string.IsNullOrWhiteSpace(request.InterfaceName))
         return Results.BadRequest(new { error = "interfaceName is required." });
@@ -46,6 +46,11 @@ app.MapPost("/api/captures", IResult (StartCapture request, CaptureCoordinator c
     catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
     catch (SharpPcap.PcapException ex)
     {
+        logger.LogWarning(ex, "Capture setup failed on {InterfaceName} with {PcapError}", request.InterfaceName, ex.Error);
+        if (OperatingSystem.IsLinux() && ex.Error == SharpPcap.PcapError.PermissionDenied)
+            return Results.Problem(
+                $"Live capture on {request.InterfaceName} was denied. Stop the backend and start it with scripts/run-live.sh to grant CAP_NET_RAW.",
+                statusCode: 422, title: "Capture permission denied");
         return Results.Problem(ex.Message, statusCode: 422, title: "Capture setup failed");
     }
 });

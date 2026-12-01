@@ -6,7 +6,7 @@ namespace TrafficAnalyzer.Web;
 
 internal static class ReportEdits
 {
-    public static IResult Update(Guid id, JsonElement changes, ReportDb db)
+    public static IResult Update(Guid id, JsonElement changes, ReportDb db, ILogger<ReportDb> logger)
     {
         if (changes.ValueKind != JsonValueKind.Object)
             return Results.BadRequest(new { error = "Send an object containing title or notes." });
@@ -29,10 +29,14 @@ internal static class ReportEdits
 
         try { db.SaveChanges(); }
         catch (DbUpdateConcurrencyException) { return Results.NotFound(); }
+        logger.LogInformation("Updated metadata for report {ReportId}", id);
         return Results.Ok(report);
     }
 
-    public static IResult Delete(Guid id, ReportDb db) =>
-        db.Reports.Where(r => r.Id == id).ExecuteDelete() == 0
-            ? Results.NotFound() : Results.NoContent();
+    public static IResult Delete(Guid id, ReportDb db, ILogger<ReportDb> logger)
+    {
+        if (db.Reports.Where(r => r.Id == id).ExecuteDelete() == 0) return Results.NotFound();
+        logger.LogInformation("Deleted report {ReportId}", id);
+        return Results.NoContent();
+    }
 }
