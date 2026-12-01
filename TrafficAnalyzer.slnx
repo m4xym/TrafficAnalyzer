@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TrafficAnalyzer.Core/TrafficAnalyzer.Core.csproj" />
+    <Project Path="src/TrafficAnalyzer.Pcap/TrafficAnalyzer.Pcap.csproj" />
+    <Project Path="src/TrafficAnalyzer.Storage/TrafficAnalyzer.Storage.csproj" />
+    <Project Path="src/TrafficAnalyzer.Web/TrafficAnalyzer.Web.csproj" />
+  </Folder>
+</Solution>
