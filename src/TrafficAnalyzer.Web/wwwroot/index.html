@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TrafficAnalyzer</title>
+    <link rel="stylesheet" href="/app.css" />
+    <script defer src="/vendor/signalr.min.js"></script>
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <a class="brand" href="#live"><i class="mark" aria-hidden="true">▥</i>TrafficAnalyzer</a>
+        <nav aria-label="Main">
+          <a href="#live" id="liveLink">Live capture</a
+          ><a href="#reports" id="reportsLink">Reports</a>
+        </nav>
+        <span class="connection"
+          ><i id="indicator"></i><span id="connection">Connecting</span></span
+        >
+      </div>
+    </header>
+    <main>
+      <p id="notice" role="status" hidden></p>
+      <section id="liveView">
+        <div class="heading">
+          <h1>Live capture</h1>
+          <span class="pill" id="state">Checking status</span>
+        </div>
+        <div class="metrics">
+          <div><span>Packets captured</span><strong id="packets">—</strong></div>
+          <div><span>Captured bytes</span><strong id="bytes">—</strong></div>
+          <div><span>Elapsed time</span><strong id="elapsed">—</strong></div>
+        </div>
+        <div class="columns">
+          <article>
+            <div class="panelHead">
+              <h2>Traffic rate</h2>
+              <span class="unit">B/s · last 60 s</span>
+            </div>
+            <div class="plot">
+              <canvas id="rate" aria-label="Captured bytes per second over the last minute"></canvas
+              ><span id="plotHint">Waiting for capture</span>
+            </div>
+          </article>
+          <article>
+            <h2>Capture controls</h2>
+            <form id="captureForm">
+              <label for="iface">Network interface</label
+              ><select id="iface">
+                <option value="">Select interface</option>
+              </select>
+              <label for="filter">Capture filter <small>Optional</small></label
+              ><input id="filter" placeholder="e.g. tcp port 443" spellcheck="false" />
+              <p id="interfacesNote" class="muted" hidden></p>
+              <button class="primary" id="capture" disabled>Start capture</button>
+            </form>
+          </article>
+        </div>
+      </section>
+      <section id="reportsView" hidden>
+        <div class="heading">
+          <h1>Reports</h1>
+          <button id="import" class="primary">Import capture</button>
+          <input type="file" id="file" accept=".pcap,.pcapng,.cap" hidden />
+        </div>
+        <article>
+          <div class="panelHead">
+            <h2>Saved reports</h2>
+            <span id="pageLabel" class="unit"></span>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Report</th>
+                  <th>Source</th>
+                  <th>Captured</th>
+                  <th>Packets</th>
+                  <th>Size</th>
+                </tr>
+              </thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <p id="empty">No saved reports. Import a capture or stop a live session to save one.</p>
+          <div class="pager">
+            <button id="prev">Previous</button><button id="next">Next</button>
+          </div>
+        </article>
+        <article id="detail" hidden>
+          <div class="panelHead">
+            <h2 id="title"></h2>
+            <div class="actions">
+              <button id="edit">Edit</button><button id="remove" class="danger">Delete</button>
+            </div>
+          </div>
+          <p id="meta" class="muted"></p>
+          <p id="notes"></p>
+          <p id="legacy" hidden>Detailed analysis is unavailable for this report.</p>
+          <div id="analysis">
+            <h3>Protocol breakdown</h3>
+            <div id="protocols"></div>
+            <h3>Captured bytes per second</h3>
+            <div class="plot">
+              <canvas id="history" aria-label="Captured bytes by capture timestamp"></canvas>
+            </div>
+            <h3>Top conversations</h3>
+            <div class="scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Endpoint A</th>
+                    <th>Endpoint B</th>
+                    <th>Packets</th>
+                    <th>Bytes</th>
+                  </tr>
+                </thead>
+                <tbody id="pairs"></tbody>
+              </table>
+            </div>
+          </div>
+        </article>
+      </section>
+    </main>
+    <dialog id="editor">
+      <form id="editForm">
+        <h2>Edit report</h2>
+        <label for="editTitle">Title</label><input id="editTitle" maxlength="160" />
+        <label for="editNotes">Notes</label
+        ><textarea id="editNotes" rows="4" maxlength="4000"></textarea>
+        <div class="actions">
+          <button type="button" data-close>Cancel</button
+          ><button class="primary">Save changes</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="confirm">
+      <form id="deleteForm">
+        <h2>Delete report?</h2>
+        <p id="deleteMessage"></p>
+        <div class="actions">
+          <button type="button" data-close autofocus>Cancel</button
+          ><button class="destructive">Delete report</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

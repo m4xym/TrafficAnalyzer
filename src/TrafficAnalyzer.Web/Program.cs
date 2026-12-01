@@ -20,6 +20,8 @@ builder.Services.AddProblemDetails();
 
 var app = builder.Build();
 app.UseExceptionHandler();
+app.UseDefaultFiles();
+app.UseStaticFiles();
 
 using (var db = app.Services.GetRequiredService<IDbContextFactory<ReportDb>>()
     .CreateDbContext())
@@ -69,11 +71,14 @@ app.MapPost("/api/captures/{id:guid}/stop", IResult (Guid id, CaptureCoordinator
 app.MapGet("/api/reports", (ReportDb db, int? offset, int? limit) =>
     db.Reports.AsNoTracking().OrderByDescending(r => r.EndedUtc).ThenBy(r => r.Id)
         .Skip(Math.Max(0, offset ?? 0)).Take(Math.Clamp(limit ?? 50, 1, 200))
-        .Select(r => new { r.Id, r.InterfaceName, r.Filter, r.StartedUtc, r.EndedUtc,
+        .Select(r => new { r.Id, r.Title, r.InterfaceName, r.Filter, r.StartedUtc, r.EndedUtc,
             r.Packets, r.CapturedBytes, r.SchemaVersion }).ToList());
 
 app.MapGet("/api/reports/{id:guid}", IResult (Guid id, ReportDb db) =>
     db.Reports.Find(id) is { } report ? Results.Ok(report) : Results.NotFound());
+
+app.MapPatch("/api/reports/{id:guid}", ReportEdits.Update);
+app.MapDelete("/api/reports/{id:guid}", ReportEdits.Delete);
 
 app.MapHub<CaptureHub>("/hubs/traffic");
 app.Run();

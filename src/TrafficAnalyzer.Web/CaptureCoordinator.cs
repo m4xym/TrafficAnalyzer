@@ -6,7 +6,7 @@ using TrafficAnalyzer.Storage;
 namespace TrafficAnalyzer.Web;
 
 public delegate ICaptureSource OpenCapture(string name, string? filter);
-public sealed record CaptureStatus(Guid? SessionId, string State);
+public sealed record CaptureStatus(Guid? SessionId, string State, string? Filter = null);
 
 // Device ownership and database commits are serialized; packet callbacks use only the session.
 public sealed class CaptureCoordinator(IDbContextFactory<ReportDb> databases, OpenCapture open) : IDisposable
@@ -39,8 +39,8 @@ public sealed class CaptureCoordinator(IDbContextFactory<ReportDb> databases, Op
         lock (gate)
         {
             if (active is not null)
-                return new(active.Session.Snapshot().SessionId, stopping ? "stopping" : "running");
-            return pending is null ? new(null, "idle") : new(pending.Id, "pendingSave");
+                return new(active.Session.Snapshot().SessionId, stopping ? "stopping" : "running", filter);
+            return pending is null ? new(null, "idle") : new(pending.Id, "pendingSave", pending.Filter);
         }
     }
 

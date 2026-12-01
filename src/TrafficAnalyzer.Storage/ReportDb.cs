@@ -13,10 +13,14 @@ public sealed class ReportDb(DbContextOptions<ReportDb> options) : DbContext(opt
         Database.EnsureCreated();
         // Version 1 used EnsureCreated and has no EF migration history.
         using var tx = Database.BeginTransaction();
-        var hasAnalysis = Database.SqlQueryRaw<int>(
-            """SELECT COUNT(*) AS Value FROM pragma_table_info('Reports') WHERE name = 'Analysis'""").Single();
-        if (hasAnalysis == 0)
+        var columns = Database.SqlQueryRaw<string>(
+            """SELECT name AS Value FROM pragma_table_info('Reports')""").ToHashSet();
+        if (!columns.Contains("Analysis"))
             Database.ExecuteSqlRaw("""ALTER TABLE "Reports" ADD COLUMN "Analysis" TEXT NULL""");
+        if (!columns.Contains("Title"))
+            Database.ExecuteSqlRaw("""ALTER TABLE "Reports" ADD COLUMN "Title" TEXT NULL""");
+        if (!columns.Contains("Notes"))
+            Database.ExecuteSqlRaw("""ALTER TABLE "Reports" ADD COLUMN "Notes" TEXT NULL""");
         tx.Commit();
     }
 
@@ -34,6 +38,8 @@ public sealed class SavedReport
 {
     public Guid Id { get; set; }
     public required string InterfaceName { get; set; }
+    public string? Title { get; set; }
+    public string? Notes { get; set; }
     public string? Filter { get; set; }
     public DateTime StartedUtc { get; set; }
     public DateTime EndedUtc { get; set; }

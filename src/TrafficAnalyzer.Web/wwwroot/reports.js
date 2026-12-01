@@ -1,0 +1,195 @@
+import { api, bytes, date, el, json, notice, number } from './ui.js';
+import { chart } from './chart.js';
+
+export function setupReports() {
+  let offset = 0,
+    selected = null,
+    listRequest = 0,
+    detailRequest = 0,
+    timeline = [];
+  const pageSize = 20;
+  const name = (r) => r.title || r.interfaceName;
+  function cell(row, value) {
+    row.insertCell().textContent = value;
+  }
+  function plot() {
+    if (!selected?.analysis) return;
+    const start = timeline[0]?.[0] ?? 0;
+    chart(el('history'), timeline, start, (timeline.at(-1)?.[0] ?? start) + 1000, true);
+  }
+  function show(report) {
+    selected = report;
+    el('detail').hidden = !report;
+    for (const row of el('rows').rows)
+      row.classList.toggle('selected', row.dataset.id === report?.id);
+    if (!report) return;
+    el('title').textContent = name(report);
+    el('meta').textContent = [
+      report.interfaceName,
+      date(report.startedUtc),
+      number(report.packets) + ' packets',
+      bytes(report.capturedBytes),
+      report.filter,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    el('notes').textContent = report.notes || '';
+    const a = report.analysis;
+    el('analysis').hidden = !a;
+    el('legacy').hidden = !!a;
+    if (!a) return;
+    el('protocols').replaceChildren();
+    for (const [key, value] of Object.entries(a.protocolPackets)) {
+      const badge = document.createElement('span');
+      badge.textContent = key.toUpperCase() + '  ' + number(value);
+      el('protocols').append(badge);
+    }
+    timeline = a.timeline.map((p) => [p.unixSecond * 1000, p.capturedBytes]);
+    plot();
+    el('pairs').replaceChildren();
+    for (const pair of a.topConversations) {
+      const row = el('pairs').insertRow();
+      for (const v of [
+        pair.endpointA,
+        pair.endpointB,
+        number(pair.packets),
+        number(pair.capturedBytes),
+      ])
+        cell(row, v);
+    }
+    if (!a.topConversations.length) cell(el('pairs').insertRow(), 'No IP conversations');
+  }
+  async function open(id) {
+    const token = ++detailRequest;
+    try {
+      const r = await api('reports/' + id);
+      if (token === detailRequest) {
+        show(r);
+        el('detail').scrollIntoView({ block: 'nearest' });
+      }
+    } catch (e) {
+      if (token === detailRequest) notice(e.message);
+    }
+  }
+  async function load() {
+    const token = ++listRequest;
+    try {
+      const page = await api('reports?offset=' + offset + '&limit=' + (pageSize + 1));
+      if (token !== listRequest) return;
+      if (offset && !page.length) {
+        offset -= pageSize;
+        return load();
+      }
+      el('rows').replaceChildren();
+      for (const report of page.slice(0, pageSize)) {
+        const row = el('rows').insertRow();
+        row.dataset.id = report.id;
+        row.classList.toggle('selected', report.id === selected?.id);
+        const button = document.createElement('button');
+        button.textContent = name(report);
+        button.onclick = () => open(report.id);
+        row.insertCell().append(button);
+        for (const v of [
+          report.interfaceName,
+          date(report.startedUtc),
+          number(report.packets),
+          bytes(report.capturedBytes),
+        ])
+          cell(row, v);
+      }
+      el('empty').hidden = !!page.length;
+      el('prev').disabled = !offset;
+      el('next').disabled = page.length <= pageSize;
+      el('pageLabel').textContent = page.length
+        ? offset + 1 + '–' + (offset + Math.min(pageSize, page.length))
+        : '';
+    } catch (e) {
+      if (token === listRequest) notice(e.message);
+    }
+  }
+  function saved(report) {
+    ++detailRequest;
+    offset = 0;
+    location.hash = 'reports';
+    show(report);
+    load();
+  }
+  el('prev').onclick = () => {
+    offset = Math.max(0, offset - pageSize);
+    load();
+  };
+  el('next').onclick = () => {
+    offset += pageSize;
+    load();
+  };
+  el('import').onclick = () => el('file').click();
+  el('file').onchange = async () => {
+    const file = el('file').files[0];
+    if (!file) return;
+    el('import').disabled = true;
+    el('import').textContent = 'Importing…';
+    notice();
+    try {
+      if (file.size > 512 * 1024 * 1024) throw new Error('Choose a capture up to 512 MiB.');
+      saved(
+        await api('captures/import?name=' + encodeURIComponent(file.name), {
+          method: 'POST',
+          body: file,
+        }),
+      );
+    } catch (e) {
+      notice(e.message);
+    } finally {
+      el('file').value = '';
+      el('import').disabled = false;
+      el('import').textContent = 'Import capture';
+    }
+  };
+  el('edit').onclick = () => {
+    el('editTitle').value = selected.title || '';
+    el('editTitle').placeholder = selected.interfaceName;
+    el('editNotes').value = selected.notes || '';
+    el('editor').showModal();
+  };
+  el('remove').onclick = () => {
+    el('deleteMessage').textContent =
+      'Permanently delete “' + name(selected) + '” from report history?';
+    el('confirm').showModal();
+  };
+  for (const button of document.querySelectorAll('[data-close]'))
+    button.onclick = () => button.closest('dialog').close();
+  async function submit(event, action) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const submit = form.querySelector('button:last-child');
+    if (submit.disabled) return;
+    ++detailRequest;
+    submit.disabled = true;
+    try {
+      await action();
+      notice();
+    } catch (e) {
+      notice(e.message);
+    } finally {
+      submit.disabled = false;
+      form.closest('dialog').close();
+      await load();
+    }
+  }
+  el('editForm').onsubmit = (e) =>
+    submit(e, async () => {
+      show(
+        await api(
+          'reports/' + selected.id,
+          json('PATCH', { title: el('editTitle').value, notes: el('editNotes').value }),
+        ),
+      );
+    });
+  el('deleteForm').onsubmit = (e) =>
+    submit(e, async () => {
+      await api('reports/' + selected.id, { method: 'DELETE' });
+      show(null);
+    });
+  new ResizeObserver(plot).observe(el('history').parentElement);
+  return { load, saved };
+}

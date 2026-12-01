@@ -224,5 +224,29 @@ public class ApiTests : IDisposable
         Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/captures/import", content)).StatusCode);
     }
 
+    [Fact]
+    public async Task ReportMetadataCanBeEditedAndDeleted()
+    {
+        using var host = OpenHost();
+        using var client = host.CreateClient();
+        using var content = new ByteArrayContent(Fixture("mixed.pcapng"));
+        var imported = await client.PostAsync("/api/captures/import?name=mixed.pcapng", content);
+        var original = (await imported.Content.ReadFromJsonAsync<SavedReport>())!;
+        var path = $"/api/reports/{original.Id}";
+        var edit = await client.PatchAsJsonAsync(path, new { title = "Fixture", notes = "Loopback comparison" });
+        edit.EnsureSuccessStatusCode();
+        var rejected = await client.PatchAsJsonAsync(path, new { title = "Discard this", packets = 1 });
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        var partial = await client.PatchAsJsonAsync(path, new { notes = "Updated" });
+        var current = (await partial.Content.ReadFromJsonAsync<SavedReport>())!;
+        Assert.Equal("Fixture", current.Title);
+        Assert.Equal("Updated", current.Notes);
+        Assert.Equal(original.InterfaceName, current.InterfaceName);
+        Assert.Equal(original.CapturedBytes, current.CapturedBytes);
+        Assert.Equal("Fixture", Assert.Single((await client.GetFromJsonAsync<SavedReport[]>("/api/reports"))!).Title);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(path)).StatusCode);
+    }
+
     public void Dispose() => directory.Delete(recursive: true);
 }
