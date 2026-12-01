@@ -1,12 +1,15 @@
 import { api, bytes, date, el, json, notice, number } from './ui.js';
 import { chart } from './chart.js';
 
+import { setupComparison } from './comparison.js';
+
 export function setupReports() {
   let offset = 0,
     selected = null,
     listRequest = 0,
     detailRequest = 0,
     timeline = [];
+  const comparison = setupComparison();
   const pageSize = 20;
   const name = (r) => r.title || r.interfaceName;
   function cell(row, value) {
@@ -85,6 +88,7 @@ export function setupReports() {
         const row = el('rows').insertRow();
         row.dataset.id = report.id;
         row.classList.toggle('selected', report.id === selected?.id);
+        comparison.addCheckbox(row.insertCell(), report);
         const button = document.createElement('button');
         button.textContent = name(report);
         button.onclick = () => open(report.id);
@@ -188,6 +192,7 @@ export function setupReports() {
   el('deleteForm').onsubmit = (e) =>
     submit(e, async () => {
       await api('reports/' + selected.id, { method: 'DELETE' });
+      comparison.remove(selected.id);
       show(null);
     });
   new ResizeObserver(plot).observe(el('history').parentElement);

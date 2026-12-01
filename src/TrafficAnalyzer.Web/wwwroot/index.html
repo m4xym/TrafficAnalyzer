@@ -74,6 +74,7 @@
             <table>
               <thead>
                 <tr>
+                  <th scope="col">Select</th>
                   <th>Report</th>
                   <th>Source</th>
                   <th>Captured</th>
@@ -86,6 +87,9 @@
           </div>
           <p id="empty">No saved reports. Import a capture or stop a live session to save one.</p>
           <div class="pager">
+            <span id="compareCount" aria-live="polite">Select report A, then B</span>
+            <button id="clearCompare" disabled>Clear</button>
+            <button id="compare" disabled>Compare</button>
             <button id="prev">Previous</button><button id="next">Next</button>
           </div>
         </article>
@@ -124,6 +128,38 @@
         </article>
       </section>
     </main>
+    <dialog id="comparison" aria-labelledby="comparisonTitle">
+      <div class="panelHead">
+        <h2 id="comparisonTitle">Report comparison</h2>
+        <button type="button" data-close autofocus>Close</button>
+      </div>
+      <p id="compareStatus" role="status"></p>
+      <section id="compareResult" hidden>
+        <p class="comparisonKey"><strong>A</strong> <span id="nameA"></span></p>
+        <p class="comparisonKey"><strong>B</strong> <span id="nameB"></span></p>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Metric</th>
+                <th>A</th>
+                <th>B</th>
+                <th>B − A</th>
+              </tr>
+            </thead>
+            <tbody id="compareMetrics"></tbody>
+          </table>
+        </div>
+        <h3>Captured bytes per second</h3>
+        <p class="muted" id="compareChartNote"></p>
+        <div class="plot">
+          <canvas
+            id="compareChart"
+            aria-label="Captured bytes per one-second bucket against elapsed time"
+          ></canvas>
+        </div>
+      </section>
+    </dialog>
     <dialog id="editor">
       <form id="editForm">
         <h2>Edit report</h2>

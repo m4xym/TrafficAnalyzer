@@ -394,3 +394,35 @@ dialog p {
     flex-wrap: wrap;
   }
 }
+
+#comparison {
+  width: min(760px, 94vw);
+  max-height: 88vh;
+  overflow-y: auto;
+}
+#comparison table td:not(:first-child) {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.comparisonKey {
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.comparisonKey strong {
+  color: #07654c;
+}
+.comparisonKey + .comparisonKey strong {
+  color: #8346a2;
+}
+#rows input[type='checkbox'] {
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--green);
+}
+#reportsView .pager {
+  flex-wrap: wrap;
+}
+#compareCount {
+  margin-right: auto;
+  font-size: 13px;
+}
