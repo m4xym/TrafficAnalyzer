@@ -69,9 +69,15 @@ public class ApiTests : IDisposable
         {
             using var db = first.Services.GetRequiredService<IDbContextFactory<ReportDb>>()
                 .CreateDbContext();
-            db.Reports.Add(new SavedReport {
-                Id = id, InterfaceName = "lo", Filter = "icmp", StartedUtc = DateTime.UtcNow,
-                EndedUtc = DateTime.UtcNow, Packets = 8, CapturedBytes = 784
+            db.Reports.Add(new SavedReport
+            {
+                Id = id,
+                InterfaceName = "lo",
+                Filter = "icmp",
+                StartedUtc = DateTime.UtcNow,
+                EndedUtc = DateTime.UtcNow,
+                Packets = 8,
+                CapturedBytes = 784
             });
             db.SaveChanges();
         }
