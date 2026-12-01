@@ -1,4 +1,8 @@
 using System.Net;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using TrafficAnalyzer.Core;
+using TrafficAnalyzer.Pcap;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -94,6 +98,130 @@ public class ApiTests : IDisposable
             Assert.Equal(id, (await response.Content.ReadFromJsonAsync<SavedReport>())!.Id);
         }
         Assert.Equal(id, Assert.Single((await client.GetFromJsonAsync<SavedReport[]>("/api/reports"))!).Id);
+    }
+
+    private static byte[] Fixture(string name) =>
+        File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", name));
+
+    [Fact]
+    public async Task OfflineFormatsProduceTheSameReportAcrossRestarts()
+    {
+        Guid id = default;
+        string? reference = null;
+        foreach (var name in new[] { "mixed.pcap", "mixed.pcapng", "mixed.pcap" })
+        {
+            using var host = OpenHost();
+            using var client = host.CreateClient();
+            using var content = new ByteArrayContent(Fixture(name));
+            using var response = await client.PostAsync($"/api/captures/import?name={name}", content);
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            var report = (await response.Content.ReadFromJsonAsync<SavedReport>())!;
+            id = report.Id;
+            Assert.Equal(2, report.SchemaVersion);
+            Assert.Equal(6, report.Packets);
+            Assert.Equal(277, report.CapturedBytes);
+            var analysis = Assert.IsType<TrafficAnalysis>(report.Analysis);
+            Assert.Equal(2, analysis.ProtocolPackets["tcp"]);
+            Assert.Equal(1, analysis.ProtocolPackets["udp"]);
+            Assert.Equal(1, analysis.ProtocolPackets["icmp"]);
+            Assert.Equal(2, analysis.ProtocolPackets["other"]);
+            Assert.Equal(new long[] { 54, 112, 111 }, analysis.Timeline.Select(t => t.CapturedBytes));
+            Assert.Equal(new long[] { 1, 2, 3 }, analysis.Timeline.Select(t => t.Packets));
+            Assert.Equal(1700000000L, analysis.Timeline[0].UnixSecond);
+            Assert.Equal(new Conversation("192.0.2.1", "192.0.2.2", 2, 108), analysis.TopConversations[0]);
+            Assert.Equal(TimeSpan.FromSeconds(2), report.EndedUtc - report.StartedUtc);
+            reference ??= JsonSerializer.Serialize(analysis);
+            Assert.Equal(reference, JsonSerializer.Serialize(analysis));
+        }
+        using var reopened = OpenHost();
+        using var reader = reopened.CreateClient();
+        var saved = await reader.GetFromJsonAsync<SavedReport>($"/api/reports/{id}");
+        Assert.Equal(reference, JsonSerializer.Serialize(saved!.Analysis));
+    }
+
+    [Fact]
+    public async Task MalformedImportDoesNotLeaveAReport()
+    {
+        using var host = OpenHost();
+        using var client = host.CreateClient();
+        foreach (var data in new[] { new byte[] { 1, 2, 3 }, Fixture("mixed.pcap")[..^3] })
+        {
+            using var content = new ByteArrayContent(data);
+            using var response = await client.PostAsync("/api/captures/import", content);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        }
+        Assert.Empty((await client.GetFromJsonAsync<SavedReport[]>("/api/reports"))!);
+    }
+
+    private sealed class FlakyCapture(string name) : ICaptureSource
+    {
+        public CaptureSession Session { get; } = new(name);
+        private int attempts;
+        public void Stop()
+        {
+            if (++attempts == 1) throw new IOException("Simulated stop failure");
+        }
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public async Task StopCanRecoverFromDeviceThenDatabaseFailure()
+    {
+        using var original = OpenHost();
+        using var host = original.WithWebHostBuilder(b => b.ConfigureServices(services =>
+            services.AddSingleton<OpenCapture>(_ => (name, filter) => new FlakyCapture(name))));
+        using var client = host.CreateClient();
+        var request = new { interfaceName = "test" };
+        using var start = await client.PostAsJsonAsync("/api/captures", request);
+        var id = (await start.Content.ReadFromJsonAsync<CaptureSnapshot>())!.SessionId;
+        var path = $"/api/captures/{id}/stop";
+        using var db = host.Services.GetRequiredService<IDbContextFactory<ReportDb>>().CreateDbContext();
+        db.Database.ExecuteSqlRaw("""
+            CREATE TRIGGER fail_save BEFORE INSERT ON Reports
+            BEGIN SELECT RAISE(ABORT, 'Simulated save failure'); END;
+            """);
+        foreach (var state in new[] { "stopping", "pendingSave" })
+        {
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.PostAsync(path, null)).StatusCode);
+            Assert.Equal(new CaptureStatus(id, state),
+                await client.GetFromJsonAsync<CaptureStatus>("/api/captures/status"));
+            Assert.Equal(HttpStatusCode.Conflict,
+                (await client.PostAsJsonAsync("/api/captures", request)).StatusCode);
+        }
+        db.Database.ExecuteSqlRaw("DROP TRIGGER fail_save");
+        var stops = await Task.WhenAll(client.PostAsync(path, null), client.PostAsync(path, null));
+        Assert.All(stops, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        Assert.Equal(id, Assert.Single(db.Reports.AsNoTracking()).Id);
+        Assert.Equal(new CaptureStatus(null, "idle"),
+            await client.GetFromJsonAsync<CaptureStatus>("/api/captures/status"));
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync("/api/captures", request)).StatusCode);
+    }
+
+    [Fact]
+    public async Task LegacyDatabaseIsUpgradedInPlace()
+    {
+        var id = Guid.NewGuid();
+        using (var connection = new SqliteConnection($"Data Source={Path.Combine(directory.FullName, "reports.db")};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TABLE Reports (Id TEXT PRIMARY KEY, InterfaceName TEXT NOT NULL, Filter TEXT,
+                    StartedUtc TEXT NOT NULL, EndedUtc TEXT NOT NULL, Packets INTEGER NOT NULL,
+                    CapturedBytes INTEGER NOT NULL, SchemaVersion INTEGER NOT NULL);
+                INSERT INTO Reports VALUES ($id, 'lo', NULL, '2026-01-01', '2026-01-02', 2, 100, 1);
+                """;
+            command.Parameters.AddWithValue("$id", id);
+            command.ExecuteNonQuery();
+        }
+        using var host = OpenHost();
+        using var client = host.CreateClient();
+        var report = await client.GetFromJsonAsync<SavedReport>($"/api/reports/{id}");
+        Assert.Equal(1, report!.SchemaVersion);
+        Assert.Equal(100, report.CapturedBytes);
+        Assert.Null(report.Analysis);
+        using var content = new ByteArrayContent(Fixture("mixed.pcap"));
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/captures/import", content)).StatusCode);
     }
 
     public void Dispose() => directory.Delete(recursive: true);

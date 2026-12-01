@@ -484,3 +484,4 @@ $RECYCLE.BIN/
 **/data/*.db*
 
 notes/
+TrafficAnalyzer.Tests/Fixtures

@@ -12,6 +12,7 @@ Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
 var connection = new SqliteConnectionStringBuilder { DataSource = path }.ToString();
 builder.Services.AddDbContextFactory<ReportDb>(options => options.UseSqlite(connection));
+builder.Services.AddSingleton<OpenCapture>(_ => LiveCapture.Start);
 builder.Services.AddSingleton<CaptureCoordinator>();
 builder.Services.AddHostedService<CaptureFeed>();
 builder.Services.AddSignalR();
@@ -23,7 +24,7 @@ app.UseExceptionHandler();
 using (var db = app.Services.GetRequiredService<IDbContextFactory<ReportDb>>()
     .CreateDbContext())
 {
-    db.Database.EnsureCreated();
+    db.Initialize();
 }
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
@@ -47,16 +48,29 @@ app.MapPost("/api/captures", IResult (StartCapture request, CaptureCoordinator c
     }
 });
 
+app.MapPost("/api/captures/import", OfflineImport.Handle)
+    .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(OfflineImport.MaxBytes));
+
+app.MapGet("/api/captures/status", (CaptureCoordinator captures) => captures.Status());
+
 app.MapGet("/api/captures/current", IResult (CaptureCoordinator captures) =>
     captures.Current() is { } snapshot ? Results.Ok(snapshot) : Results.NoContent());
 
-app.MapPost("/api/captures/{id:guid}/stop", IResult (Guid id, CaptureCoordinator captures) =>
-    captures.Stop(id) is { } report ? Results.Ok(report) : Results.NotFound());
+app.MapPost("/api/captures/{id:guid}/stop", IResult (Guid id, CaptureCoordinator captures, ILogger<CaptureCoordinator> logger) =>
+{
+    try { return captures.Stop(id) is { } report ? Results.Ok(report) : Results.NotFound(); }
+    catch (CaptureRetry ex)
+    {
+        logger.LogWarning(ex, "Stop requires retry for {SessionId}", id);
+        return Results.Problem(ex.Message, statusCode: 503, title: "Stop requires retry");
+    }
+});
 
 app.MapGet("/api/reports", (ReportDb db, int? offset, int? limit) =>
     db.Reports.AsNoTracking().OrderByDescending(r => r.EndedUtc).ThenBy(r => r.Id)
         .Skip(Math.Max(0, offset ?? 0)).Take(Math.Clamp(limit ?? 50, 1, 200))
-        .ToList());
+        .Select(r => new { r.Id, r.InterfaceName, r.Filter, r.StartedUtc, r.EndedUtc,
+            r.Packets, r.CapturedBytes, r.SchemaVersion }).ToList());
 
 app.MapGet("/api/reports/{id:guid}", IResult (Guid id, ReportDb db) =>
     db.Reports.Find(id) is { } report ? Results.Ok(report) : Results.NotFound());

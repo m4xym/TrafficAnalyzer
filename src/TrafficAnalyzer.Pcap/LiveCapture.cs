@@ -4,15 +4,18 @@ using TrafficAnalyzer.Core;
 
 namespace TrafficAnalyzer.Pcap;
 
-public sealed class LiveCapture : IDisposable
+public sealed class LiveCapture : ICaptureSource
 {
     private readonly LibPcapLiveDevice device;
-    private readonly CaptureSession session;
+    public CaptureSession Session { get; }
+    private readonly object callbacks = new();
+    private bool stopped;
+    private bool disposed;
 
     private LiveCapture(LibPcapLiveDevice device)
     {
         this.device = device;
-        session = new(device.Name);
+        Session = new(device.Name);
     }
 
     public static string[] Interfaces() =>
@@ -42,21 +45,29 @@ public sealed class LiveCapture : IDisposable
         }
     }
 
-    private void OnPacket(object sender, PacketCapture packet) =>
-        session.Record(packet.Data.Length);
+    private void OnPacket(object sender, PacketCapture packet)
+    {
+        lock (callbacks)
+        {
+            if (!stopped) FrameDecoder.Record(Session, packet);
+        }
+    }
 
-    public CaptureSnapshot Snapshot() => session.Snapshot();
+    public CaptureSnapshot Snapshot() => Session.Snapshot();
+
+    public void Stop()
+    {
+        if (stopped) return;
+        device.StopCapture();
+        lock (callbacks) stopped = true;
+        device.OnPacketArrival -= OnPacket;
+    }
 
     public void Dispose()
     {
-        try
-        {
-            device.StopCapture();
-        }
-        finally
-        {
-            device.OnPacketArrival -= OnPacket;
-            device.Dispose();
-        }
+        if (disposed) return;
+        Stop();
+        device.Dispose();
+        disposed = true;
     }
 }

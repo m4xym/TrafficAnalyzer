@@ -5,13 +5,17 @@ using TrafficAnalyzer.Storage;
 
 namespace TrafficAnalyzer.Web;
 
-// Serializes device lifecycle operations. Packet callbacks only touch CaptureSession.
-public sealed class CaptureCoordinator(IDbContextFactory<ReportDb> databases) : IDisposable
+public delegate ICaptureSource OpenCapture(string name, string? filter);
+public sealed record CaptureStatus(Guid? SessionId, string State);
+
+// Device ownership and database commits are serialized; packet callbacks use only the session.
+public sealed class CaptureCoordinator(IDbContextFactory<ReportDb> databases, OpenCapture open) : IDisposable
 {
     private readonly object gate = new();
-    private LiveCapture? active;
+    private ICaptureSource? active;
     private string? filter;
     private SavedReport? pending;
+    private bool stopping;
 
     public CaptureSnapshot Start(string name, string? requestedFilter)
     {
@@ -19,69 +23,76 @@ public sealed class CaptureCoordinator(IDbContextFactory<ReportDb> databases) : 
         {
             if (active is not null || pending is not null)
                 throw new CaptureConflict("Stop and save the current session first.");
-
-            active = LiveCapture.Start(name, requestedFilter);
+            active = open(name, requestedFilter);
             filter = requestedFilter;
-            return active.Snapshot();
+            return active.Session.Snapshot();
         }
     }
 
     public CaptureSnapshot? Current()
     {
+        lock (gate) return active?.Session.Snapshot();
+    }
+
+    public CaptureStatus Status()
+    {
         lock (gate)
-            return active?.Snapshot();
+        {
+            if (active is not null)
+                return new(active.Session.Snapshot().SessionId, stopping ? "stopping" : "running");
+            return pending is null ? new(null, "idle") : new(pending.Id, "pendingSave");
+        }
     }
 
     public SavedReport? Stop(Guid id)
     {
         lock (gate)
         {
-            using var db = databases.CreateDbContext();
-
-            if (active?.Snapshot().SessionId == id)
+            if (active?.Session.Snapshot().SessionId == id)
             {
-                var capture = active;
-                active = null;
-                capture.Dispose();
-                var final = capture.Snapshot();
-                pending = new SavedReport
+                stopping = true;
+                try
                 {
-                    Id = id,
-                    InterfaceName = final.InterfaceName,
-                    Filter = filter,
-                    StartedUtc = final.StartedUtc,
-                    EndedUtc = final.SampledUtc,
-                    Packets = final.Packets,
-                    CapturedBytes = final.CapturedBytes
-                };
+                    active.Stop();
+                    pending ??= SavedReport.FromSession(active.Session, filter);
+                    active.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    throw new CaptureRetry("Capture finalization failed. Retry stop using the same session ID.", ex);
+                }
+                active = null;
+                stopping = false;
             }
 
-            var existing = db.Reports.Find(id);
-            if (existing is not null)
+            try
             {
-                if (pending?.Id == id) pending = null;
-                return existing;
+                using var db = databases.CreateDbContext();
+                var existing = db.Reports.Find(id);
+                if (existing is not null)
+                {
+                    if (pending?.Id == id) pending = null;
+                    return existing;
+                }
+                if (pending?.Id != id) return null;
+                var report = pending;
+                db.Reports.Add(report);
+                db.SaveChanges();
+                pending = null;
+                return report;
             }
-
-            if (pending?.Id != id) return null;
-
-            // Keep the frozen report until the commit succeeds, so stop can be retried.
-            var report = pending;
-            db.Reports.Add(report);
-            db.SaveChanges();
-            pending = null;
-            return report;
+            catch (Exception ex) when (pending?.Id == id)
+            {
+                throw new CaptureRetry("The report is pending save. Retry stop using the same session ID.", ex);
+            }
         }
     }
 
     public void Dispose()
     {
-        lock (gate)
-        {
-            active?.Dispose();
-            active = null;
-        }
+        lock (gate) active?.Dispose();
     }
 }
 
-public sealed class CaptureConflict(string message) : Exception(message) { }
+public sealed class CaptureConflict(string message) : Exception(message);
+public sealed class CaptureRetry(string message, Exception inner) : Exception(message, inner);
