@@ -10,7 +10,7 @@ internal static class OfflineImport
     public const long MaxBytes = 512L * 1024 * 1024;
 
     public static async Task<IResult> Handle(HttpRequest request, string? name,
-        IDbContextFactory<ReportDb> databases, ILogger<ReportDb> logger, CancellationToken cancellation)
+        IDbContextFactory<ReportDb> databases, ILogger<ReportDb> logger, ServiceNames names, CancellationToken cancellation)
     {
         if (request.ContentLength > MaxBytes) return Results.StatusCode(413);
         var label = Path.GetFileName(name ?? "capture");
@@ -35,7 +35,7 @@ internal static class OfflineImport
             try
             {
                 var session = CaptureFile.Read(path, label, cancellation);
-                report = SavedReport.FromSession(session, null, offline: true);
+                report = SavedReport.FromSession(session, null, offline: true, serviceName: names.Lookup);
             }
             catch (Exception ex) when (ex is PcapException or InvalidDataException)
             {

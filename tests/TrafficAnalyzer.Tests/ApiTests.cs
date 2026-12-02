@@ -117,10 +117,13 @@ public class ApiTests : IDisposable
             Assert.Equal(HttpStatusCode.Created, response.StatusCode);
             var report = (await response.Content.ReadFromJsonAsync<SavedReport>())!;
             id = report.Id;
-            Assert.Equal(2, report.SchemaVersion);
+            Assert.Equal(3, report.SchemaVersion);
             Assert.Equal(6, report.Packets);
             Assert.Equal(277, report.CapturedBytes);
             var analysis = Assert.IsType<TrafficAnalysis>(report.Analysis);
+            Assert.Equal(3L, analysis.TransportConversations!.Sum(flow => flow.Packets));
+            Assert.Contains(analysis.TransportConversations!, flow => flow.Transport == "tcp" &&
+                (flow.EndpointA.Port == 80 || flow.EndpointB.Port == 80));
             Assert.Equal(2, analysis.ProtocolPackets["tcp"]);
             Assert.Equal(1, analysis.ProtocolPackets["udp"]);
             Assert.Equal(1, analysis.ProtocolPackets["icmp"]);
@@ -137,6 +140,43 @@ public class ApiTests : IDisposable
         using var reader = reopened.CreateClient();
         var saved = await reader.GetFromJsonAsync<SavedReport>($"/api/reports/{id}");
         Assert.Equal(reference, JsonSerializer.Serialize(saved!.Analysis));
+    }
+
+    [Fact]
+    public async Task ServiceNamesFollowTransportAndOnlyReadableHeadersContribute()
+    {
+        var path = Path.Combine(directory.FullName, "services");
+        File.WriteAllText(path, "test-smb 445/tcp alias # comment\ncustom-udp 445/udp\n");
+        using var original = OpenHost();
+        using var host = original.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.AddSingleton(ServiceNames.Load(path))));
+        using var client = host.CreateClient();
+        using var content = new ByteArrayContent(Fixture("ports.pcap"));
+        using var response = await client.PostAsync("/api/captures/import", content);
+        response.EnsureSuccessStatusCode();
+        var report = (await response.Content.ReadFromJsonAsync<SavedReport>())!;
+        var analysis = report.Analysis!;
+        Assert.Equal(7, report.Packets);
+        Assert.Equal(5, analysis.ProtocolPackets["tcp"]);
+        Assert.Equal(2, analysis.ProtocolPackets["udp"]);
+        // Two TCP directions, one UDP frame behind an IPv6 extension. Later fragments,
+        // a truncated TCP header and Ethernet padding contribute no invented ports.
+        Assert.Collection(analysis.TransportConversations!,
+            tcp =>
+            {
+                Assert.Equal("tcp", tcp.Transport);
+                Assert.Equal(2, tcp.Packets);
+                Assert.Equal(108, tcp.CapturedBytes);
+                Assert.Equal((ushort)55000, tcp.EndpointA.Port);
+                Assert.Null(tcp.ServiceA);
+                Assert.Equal("test-smb", tcp.ServiceB);
+            },
+            udp =>
+            {
+                Assert.Equal("udp", udp.Transport);
+                Assert.Equal(1, udp.Packets);
+                Assert.Equal("custom-udp", udp.ServiceB);
+            });
     }
 
     [Fact]

@@ -20,6 +20,7 @@ public sealed class CaptureSession(string interfaceName)
     private readonly long[] protocols = new long[4];
     private readonly Dictionary<long, Counts> buckets = new();
     private readonly Dictionary<(string A, string B), Counts> pairs = new();
+    private readonly Dictionary<(TrafficProtocol Protocol, SocketEndpoint A, SocketEndpoint B), Counts> flows = new();
     private DateTime? first;
     private DateTime? last;
 
@@ -39,6 +40,13 @@ public sealed class CaptureSession(string interfaceName)
             {
                 var pair = string.CompareOrdinal(src, dst) <= 0 ? (src, dst) : (dst, src);
                 Add(pairs, pair, capturedLength);
+                if (frame.SourcePort is ushort sp && frame.DestinationPort is ushort dp)
+                {
+                    var a = new SocketEndpoint(src, sp);
+                    var b = new SocketEndpoint(dst, dp);
+                    if (a.CompareTo(b) > 0) (a, b) = (b, a);
+                    Add(flows, (frame.Protocol, a, b), capturedLength);
+                }
             }
             packets++;
             bytes += capturedLength;
@@ -53,7 +61,7 @@ public sealed class CaptureSession(string interfaceName)
         groups[key] = counts;
     }
 
-    public TrafficAnalysis Analysis()
+    public TrafficAnalysis Analysis(Func<TrafficProtocol, ushort, string?>? serviceName = null)
     {
         lock (gate)
         {
@@ -64,8 +72,15 @@ public sealed class CaptureSession(string interfaceName)
                 .ThenBy(kv => kv.Key.B, StringComparer.Ordinal).Take(10)
                 .Select(kv => new Conversation(kv.Key.A, kv.Key.B, kv.Value.Packets, kv.Value.Bytes))
                 .ToArray();
+            var transport = flows.OrderByDescending(kv => kv.Value.Bytes)
+                .ThenBy(kv => kv.Key.Protocol).ThenBy(kv => kv.Key.A).ThenBy(kv => kv.Key.B)
+                .Take(10).Select(kv => new TransportConversation(
+                    kv.Key.Protocol.ToString().ToLowerInvariant(), kv.Key.A, kv.Key.B,
+                    serviceName?.Invoke(kv.Key.Protocol, kv.Key.A.Port),
+                    serviceName?.Invoke(kv.Key.Protocol, kv.Key.B.Port),
+                    kv.Value.Packets, kv.Value.Bytes)).ToArray();
             return new(Enum.GetValues<TrafficProtocol>().ToDictionary(
-                p => p.ToString().ToLowerInvariant(), p => protocols[(int)p]), timeline, top, first, last);
+                p => p.ToString().ToLowerInvariant(), p => protocols[(int)p]), timeline, top, first, last, transport);
         }
     }
 

@@ -52,13 +52,17 @@ internal static class FrameDecoder
         {
             int header = (ip[0] & 15) * 4;
             if (header < 20 || header > ip.Length || U16(ip[2..]) < header) return default;
-            return new(Protocol(ip[9], false), Address(ip.Slice(12, 4)), Address(ip.Slice(16, 4)));
+            var frame = new FrameInfo(Protocol(ip[9], false), Address(ip.Slice(12, 4)), Address(ip.Slice(16, 4)));
+            if ((U16(ip[6..]) & 0x1fff) != 0) return frame;
+            int limit = Math.Min(ip.Length, U16(ip[2..]));
+            return WithPorts(frame, ip[header..limit]);
         }
         if (type != 0x86dd || ip.Length < 40 || ip[0] >> 4 != 6) return default;
 
         byte next = ip[6];
         int end = Math.Min(ip.Length, 40 + U16(ip[4..]));
         int pos = 40;
+        bool laterFragment = false;
         while (next is 0 or 43 or 44 or 51 or 60)
         {
             if (end - pos < 2) { next = 255; break; }
@@ -69,12 +73,26 @@ internal static class FrameDecoder
                 _ => (ip[pos + 1] + 1) * 8
             };
             if (size > end - pos) { next = 255; break; }
-            bool laterFragment = next == 44 && (U16(ip[(pos + 2)..]) & 0xfff8) != 0;
+            laterFragment = next == 44 && (U16(ip[(pos + 2)..]) & 0xfff8) != 0;
             next = ip[pos];
             pos += size;
             if (laterFragment) break;
         }
-        return new(Protocol(next, true), Address(ip.Slice(8, 16)), Address(ip.Slice(24, 16)));
+        var ipv6 = new FrameInfo(Protocol(next, true), Address(ip.Slice(8, 16)), Address(ip.Slice(24, 16)));
+        return laterFragment ? ipv6 : WithPorts(ipv6, ip[pos..end]);
+    }
+
+    private static FrameInfo WithPorts(FrameInfo frame, ReadOnlySpan<byte> payload)
+    {
+        if (frame.Protocol == TrafficProtocol.Tcp)
+        {
+            if (payload.Length < 20) return frame;
+            int header = (payload[12] >> 4) * 4;
+            if (header < 20 || header > payload.Length) return frame;
+        }
+        else if (frame.Protocol != TrafficProtocol.Udp || payload.Length < 8 || U16(payload[4..]) < 8)
+            return frame;
+        return frame with { SourcePort = (ushort)U16(payload), DestinationPort = (ushort)U16(payload[2..]) };
     }
 
     private static int U16(ReadOnlySpan<byte> bytes) => BinaryPrimitives.ReadUInt16BigEndian(bytes);

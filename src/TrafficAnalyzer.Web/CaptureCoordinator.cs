@@ -10,7 +10,7 @@ public sealed record CaptureStatus(Guid? SessionId, string State, string? Filter
 
 // Device ownership and database commits are serialized; packet callbacks use only the session.
 public sealed class CaptureCoordinator(IDbContextFactory<ReportDb> databases, OpenCapture open,
-    ILogger<CaptureCoordinator> logger) : IDisposable
+    ILogger<CaptureCoordinator> logger, ServiceNames names) : IDisposable
 {
     private readonly object gate = new();
     private ICaptureSource? active;
@@ -57,7 +57,7 @@ public sealed class CaptureCoordinator(IDbContextFactory<ReportDb> databases, Op
                 try
                 {
                     active.Stop();
-                    pending ??= SavedReport.FromSession(active.Session, filter);
+                    pending ??= SavedReport.FromSession(active.Session, filter, serviceName: names.Lookup);
                     active.Dispose();
                 }
                 catch (Exception ex)

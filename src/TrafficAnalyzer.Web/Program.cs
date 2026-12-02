@@ -14,6 +14,7 @@ var connection = new SqliteConnectionStringBuilder { DataSource = path }.ToStrin
 builder.Services.AddDbContextFactory<ReportDb>(options => options.UseSqlite(connection));
 builder.Services.AddSingleton<OpenCapture>(_ => LiveCapture.Start);
 builder.Services.AddSingleton<CaptureCoordinator>();
+builder.Services.AddSingleton(_ => ServiceNames.Load("/etc/services"));
 builder.Services.AddHostedService<CaptureFeed>();
 builder.Services.AddSignalR();
 builder.Services.AddProblemDetails();
@@ -76,8 +77,18 @@ app.MapPost("/api/captures/{id:guid}/stop", IResult (Guid id, CaptureCoordinator
 app.MapGet("/api/reports", (ReportDb db, int? offset, int? limit) =>
     db.Reports.AsNoTracking().OrderByDescending(r => r.EndedUtc).ThenBy(r => r.Id)
         .Skip(Math.Max(0, offset ?? 0)).Take(Math.Clamp(limit ?? 50, 1, 200))
-        .Select(r => new { r.Id, r.Title, r.InterfaceName, r.Filter, r.StartedUtc, r.EndedUtc,
-            r.Packets, r.CapturedBytes, r.SchemaVersion }).ToList());
+        .Select(r => new
+        {
+            r.Id,
+            r.Title,
+            r.InterfaceName,
+            r.Filter,
+            r.StartedUtc,
+            r.EndedUtc,
+            r.Packets,
+            r.CapturedBytes,
+            r.SchemaVersion
+        }).ToList());
 
 app.MapGet("/api/reports/{id:guid}", IResult (Guid id, ReportDb db) =>
     db.Reports.Find(id) is { } report ? Results.Ok(report) : Results.NotFound());

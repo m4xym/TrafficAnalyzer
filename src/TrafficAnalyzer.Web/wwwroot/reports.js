@@ -3,6 +3,11 @@ import { chart } from './chart.js';
 
 import { setupComparison } from './comparison.js';
 
+function socketLabel(endpoint, service) {
+  const address = endpoint.address.includes(':') ? '[' + endpoint.address + ']' : endpoint.address;
+  return address + ':' + endpoint.port + (service ? ' · ' + service : '');
+}
+
 export function setupReports() {
   let offset = 0,
     selected = null,
@@ -61,6 +66,24 @@ export function setupReports() {
         cell(row, v);
     }
     if (!a.topConversations.length) cell(el('pairs').insertRow(), 'No IP conversations');
+
+    const flows = a.transportConversations;
+    const table = el('serviceRows');
+    table.replaceChildren();
+    el('serviceTable').hidden = !flows?.length;
+    el('serviceNote').textContent = flows == null
+      ? 'This report has no port data. Reimport the original capture to see service hints.'
+      : flows.length
+        ? 'Top endpoint pairs by captured bytes. Names are conventional port assignments from the analyzer host.'
+        : 'No readable TCP or UDP headers in this capture.';
+    for (const flow of flows || []) {
+      const row = table.insertRow();
+      cell(row, flow.transport.toUpperCase());
+      cell(row, socketLabel(flow.endpointA, flow.serviceA));
+      cell(row, socketLabel(flow.endpointB, flow.serviceB));
+      cell(row, number(flow.packets));
+      cell(row, number(flow.capturedBytes));
+    }
   }
   async function open(id) {
     const token = ++detailRequest;

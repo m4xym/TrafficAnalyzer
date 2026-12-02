@@ -47,17 +47,22 @@ public sealed class SavedReport
     public long CapturedBytes { get; set; }
     public TrafficAnalysis? Analysis { get; set; }
 
-    public static SavedReport FromSession(CaptureSession session, string? filter, bool offline = false)
+    public static SavedReport FromSession(CaptureSession session, string? filter, bool offline = false,
+        Func<TrafficProtocol, ushort, string?>? serviceName = null)
     {
         var snapshot = session.Snapshot();
-        var analysis = session.Analysis();
+        var analysis = session.Analysis(serviceName);
         return new SavedReport
         {
-            Id = snapshot.SessionId, InterfaceName = snapshot.InterfaceName, Filter = filter,
+            Id = snapshot.SessionId,
+            InterfaceName = snapshot.InterfaceName,
+            Filter = filter,
             StartedUtc = offline ? analysis.FirstPacketUtc ?? snapshot.StartedUtc : snapshot.StartedUtc,
             EndedUtc = offline ? analysis.LastPacketUtc ?? snapshot.StartedUtc : snapshot.SampledUtc,
-            Packets = snapshot.Packets, CapturedBytes = snapshot.CapturedBytes,
-            SchemaVersion = 2, Analysis = analysis
+            Packets = snapshot.Packets,
+            CapturedBytes = snapshot.CapturedBytes,
+            SchemaVersion = 3,
+            Analysis = analysis
         };
     }
 

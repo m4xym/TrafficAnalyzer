@@ -53,6 +53,8 @@ The logs include interface setup failures, session IDs, saved packet and byte to
 | Timeline | Packet and byte totals grouped by capture timestamp into one-second buckets. Seconds with no packets are omitted from the stored timeline. |
 | Top conversations | Up to ten IP address pairs ranked by captured bytes. Both directions count toward the same pair. Frames without a usable IP pair still count toward the overall totals. |
 
+**TCP/UDP services** lists the ten busiest bidirectional IP-and-port pairs by captured bytes, separately for TCP and UDP. For example, `192.168.1.20:445 · microsoft-ds` means the host's `/etc/services` lists that conventional name for the port and transport. Both endpoints keep their numeric ports, and a name alone cannot identify the application. Names are loaded once and saved with new reports. Unknown ports stay numeric. Frames without a complete transport header still count in the overall report. To obtain ports for an older report, reimport the original capture.
+
 Use **Edit** to change a report’s title or notes. The original interface or filename and the measurements stay attached to the report. **Delete** removes the saved report from SQLite. Imported files are read through a temporary upload that is removed after processing.
 
 The default database is `src/TrafficAnalyzer.Web/data/traffic.db` when running from the source tree. Set `Analyzer__DatabasePath` to choose another location for a foreground run. Existing summary-only reports remain readable.
