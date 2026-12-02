@@ -57,6 +57,8 @@ The logs include interface setup failures, session IDs, saved packet and byte to
 
 **Provider labels** appear next to addresses in both conversation tables. The backend matches addresses against the bundled AWS IPv4 and IPv6 ranges offline. The date shown is AWS’s snapshot publication time. A match identifies AWS infrastructure, including for an older report opened today. To update the snapshot, run `gzip -nc ip-ranges.json > src/TrafficAnalyzer.Web/Providers/aws-ip-ranges.json.gz` and rebuild.
 
+Click **Resolve hostname** beside an IP in either conversation table to query the backend host’s system resolver. This works on existing reports with recorded IPs. The lookup time is shown alongside the answer. Results are temporary and are separate from DNS evidence in the capture. The backend caches successful names for ten minutes and missing names for one minute. Unmatched AWS ranges leave the endpoint unmarked.
+
 **Observed DNS names** are capture-time evidence for the displayed IP pairs. The analyzer reads successful A and AAAA answers and follows CNAME chains within a response. It associates the queried name with subsequent traffic between the DNS client and the returned address, in either direction, while the effective TTL is valid. Multiple candidate names can appear for one address. Each row includes the answer time and the first matched packet time. Capture DNS and application traffic together. Plain DNS on UDP/53 and single complete DNS messages on TCP/53 are supported. Encrypted DNS, fragmented DNS messages and TCP stream reassembly are outside this decoder. Records are processed in capture-file order. The session bounds its DNS cache to 4,096 client/address pairs and eight active names per pair. Older reports need reimport to acquire DNS evidence.
 
 Use **Edit** to change a report’s title or notes. The original interface or filename and the measurements stay attached to the report. **Delete** removes the saved report from SQLite. Imported files are read through a temporary upload that is removed after processing.
@@ -67,6 +69,7 @@ The default database is `src/TrafficAnalyzer.Web/data/traffic.db` when running f
 
 | Method | Path | Action |
 |---|---|---|
+| GET | `/api/hostnames?address=IP` | Resolve one IP on demand and return its hostname (nullable) and lookup time |
 | GET | `/health` | Check backend availability |
 | GET | `/api/interfaces` | List capture interfaces |
 | POST | `/api/captures` | Start a session with an `interfaceName` and optional `filter` |

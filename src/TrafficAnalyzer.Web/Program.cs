@@ -18,6 +18,8 @@ builder.Services.AddSingleton<CaptureCoordinator>();
 builder.Services.AddSingleton(_ => ServiceNames.Load("/etc/services"));
 builder.Services.AddHostedService<CaptureFeed>();
 builder.Services.AddSingleton<AwsRanges>();
+builder.Services.AddSingleton<ResolveHost>(_ => System.Net.Dns.GetHostEntryAsync);
+builder.Services.AddSingleton<HostnameLookup>();
 builder.Services.AddSignalR();
 builder.Services.AddProblemDetails();
 
@@ -32,6 +34,7 @@ using (var db = app.Services.GetRequiredService<IDbContextFactory<ReportDb>>()
     db.Initialize();
 }
 
+app.MapGet("/api/hostnames", HostnameLookup.Handle);
 app.MapPost("/api/providers", AwsRanges.Lookup);
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapGet("/api/interfaces", () => LiveCapture.Interfaces());

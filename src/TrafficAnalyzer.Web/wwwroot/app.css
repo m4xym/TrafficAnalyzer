@@ -426,3 +426,13 @@ dialog p {
   margin-right: auto;
   font-size: 13px;
 }
+
+td .resolveHost {
+  font-size: 0.78rem;
+  padding: 3px 4px;
+  text-decoration: underline;
+}
+.resolveHost + small:not(:empty) {
+  display: block;
+  overflow-wrap: anywhere;
+}

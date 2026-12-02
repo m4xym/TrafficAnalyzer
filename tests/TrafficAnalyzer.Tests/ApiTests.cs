@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Sockets;
+using TrafficAnalyzer.Web.Providers;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using TrafficAnalyzer.Core;
@@ -177,6 +179,41 @@ public class ApiTests : IDisposable
                 Assert.Equal(1, udp.Packets);
                 Assert.Equal("custom-udp", udp.ServiceB);
             });
+    }
+
+    [Fact]
+    public async Task HostnamesValidateCacheAndRetryTransientFailures()
+    {
+        using var original = OpenHost();
+        var calls = new List<string>();
+        using var host = original.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.AddSingleton<ResolveHost>(_ => (address, token) =>
+            {
+                calls.Add(address);
+                return address switch
+                {
+                    "192.0.2.1" => Task.FromResult(new IPHostEntry { HostName = "nas.home.arpa" }),
+                    "192.0.2.2" => throw new SocketException((int)SocketError.HostNotFound),
+                    "192.0.2.3" => throw new SocketException((int)SocketError.TryAgain),
+                    _ => Task.FromResult(new IPHostEntry { HostName = address })
+                };
+            })));
+        using var client = host.CreateClient();
+        const string path = "/api/hostnames?address=";
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(path + "example.org")).StatusCode);
+        for (var i = 0; i < 2; i++)
+        {
+            var result = await client.GetFromJsonAsync<JsonElement>(path + "192.0.2.1");
+            Assert.Equal("nas.home.arpa", result.GetProperty("hostname").GetString());
+            Assert.Equal("192.0.2.1", result.GetProperty("address").GetString());
+            Assert.True(result.GetProperty("lookedUpUtc").TryGetDateTimeOffset(out _));
+            var absent = await client.GetFromJsonAsync<JsonElement>(path + "192.0.2.2");
+            Assert.Null(absent.GetProperty("hostname").GetString());
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync(path + "192.0.2.3")).StatusCode);
+        }
+        var v6 = await client.GetFromJsonAsync<JsonElement>(path + "2001%3Adb8%3A%3A1");
+        Assert.Null(v6.GetProperty("hostname").GetString());
+        Assert.Equal(new[] { "192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.3", "2001:db8::1" }, calls);
     }
 
     [Fact]
