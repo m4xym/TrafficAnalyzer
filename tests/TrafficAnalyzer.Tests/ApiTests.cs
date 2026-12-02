@@ -117,7 +117,7 @@ public class ApiTests : IDisposable
             Assert.Equal(HttpStatusCode.Created, response.StatusCode);
             var report = (await response.Content.ReadFromJsonAsync<SavedReport>())!;
             id = report.Id;
-            Assert.Equal(3, report.SchemaVersion);
+            Assert.Equal(4, report.SchemaVersion);
             Assert.Equal(6, report.Packets);
             Assert.Equal(277, report.CapturedBytes);
             var analysis = Assert.IsType<TrafficAnalysis>(report.Analysis);
@@ -177,6 +177,41 @@ public class ApiTests : IDisposable
                 Assert.Equal(1, udp.Packets);
                 Assert.Equal("custom-udp", udp.ServiceB);
             });
+    }
+
+    [Fact]
+    public async Task AwsSnapshotLabelsOnlyPublishedRanges()
+    {
+        using var host = OpenHost();
+        using var client = host.CreateClient();
+        using var response = await client.PostAsJsonAsync("/api/providers",
+            new[] { "3.4.12.4", "2406:daba:f000::1", "192.0.2.1" });
+        response.EnsureSuccessStatusCode();
+        var data = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var labels = data.GetProperty("labels");
+        Assert.Equal("AWS", labels.GetProperty("3.4.12.4").GetString());
+        Assert.Equal("AWS", labels.GetProperty("2406:daba:f000::1").GetString());
+        Assert.False(labels.TryGetProperty("192.0.2.1", out _));
+        Assert.Equal(DateTimeKind.Utc, data.GetProperty("publishedUtc").GetDateTime().Kind);
+    }
+
+    [Fact]
+    public async Task CaptureNamesUseMatchingClientAnswerAndTtl()
+    {
+        using var host = OpenHost();
+        using var client = host.CreateClient();
+        using var content = new ByteArrayContent(Fixture("names.pcap"));
+        using var response = await client.PostAsync("/api/captures/import?name=names.pcap", content);
+        response.EnsureSuccessStatusCode();
+        var created = (await response.Content.ReadFromJsonAsync<SavedReport>())!;
+        var saved = (await client.GetFromJsonAsync<SavedReport>($"/api/reports/{created.Id}"))!;
+        var evidence = saved.Analysis!.ObservedDns!;
+        Assert.Equal(new[] { "api.example", "two.example", "six.example" }, evidence.Select(e => e.Name));
+        Assert.Equal("192.0.2.1", evidence[0].Client);
+        Assert.Equal("3.4.12.4", evidence[0].Address);
+        Assert.Equal(4u, evidence[0].TtlSeconds);
+        Assert.Equal(TimeSpan.FromSeconds(2), evidence[0].MatchedUtc - evidence[0].AnswerUtc);
+        Assert.Equal("2001:db8::99", evidence[2].Address);
     }
 
     [Fact]

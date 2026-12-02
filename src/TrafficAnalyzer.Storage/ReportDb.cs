@@ -61,7 +61,7 @@ public sealed class SavedReport
             EndedUtc = offline ? analysis.LastPacketUtc ?? snapshot.StartedUtc : snapshot.SampledUtc,
             Packets = snapshot.Packets,
             CapturedBytes = snapshot.CapturedBytes,
-            SchemaVersion = 3,
+            SchemaVersion = 4,
             Analysis = analysis
         };
     }

@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <ItemGroup>
+    <EmbeddedResource Include="Providers/aws-ip-ranges.json.gz" LogicalName="aws-ip-ranges.json.gz" />
     <ProjectReference Include="..\TrafficAnalyzer.Core\TrafficAnalyzer.Core.csproj" />
     <ProjectReference Include="..\TrafficAnalyzer.Pcap\TrafficAnalyzer.Pcap.csproj" />
     <ProjectReference Include="..\TrafficAnalyzer.Storage\TrafficAnalyzer.Storage.csproj" />

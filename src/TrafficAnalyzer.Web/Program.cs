@@ -1,3 +1,4 @@
+using TrafficAnalyzer.Web.Providers;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using TrafficAnalyzer.Pcap;
@@ -16,6 +17,7 @@ builder.Services.AddSingleton<OpenCapture>(_ => LiveCapture.Start);
 builder.Services.AddSingleton<CaptureCoordinator>();
 builder.Services.AddSingleton(_ => ServiceNames.Load("/etc/services"));
 builder.Services.AddHostedService<CaptureFeed>();
+builder.Services.AddSingleton<AwsRanges>();
 builder.Services.AddSignalR();
 builder.Services.AddProblemDetails();
 
@@ -30,6 +32,7 @@ using (var db = app.Services.GetRequiredService<IDbContextFactory<ReportDb>>()
     db.Initialize();
 }
 
+app.MapPost("/api/providers", AwsRanges.Lookup);
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapGet("/api/interfaces", () => LiveCapture.Interfaces());
 

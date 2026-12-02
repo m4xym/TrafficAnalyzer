@@ -1,3 +1,4 @@
+import { showEndpointLabels } from './endpoint-labels.js';
 import { api, bytes, date, el, json, notice, number } from './ui.js';
 import { chart } from './chart.js';
 
@@ -18,7 +19,9 @@ export function setupReports() {
   const pageSize = 20;
   const name = (r) => r.title || r.interfaceName;
   function cell(row, value) {
-    row.insertCell().textContent = value;
+    const td = row.insertCell();
+    td.textContent = value;
+    return td;
   }
   function plot() {
     if (!selected?.analysis) return;
@@ -46,6 +49,10 @@ export function setupReports() {
     el('analysis').hidden = !a;
     el('legacy').hidden = !!a;
     if (!a) return;
+    const endpointCells = [];
+    function endpoint(row, address, label = address) {
+      endpointCells.push([cell(row, label), address]);
+    }
     el('protocols').replaceChildren();
     for (const [key, value] of Object.entries(a.protocolPackets)) {
       const badge = document.createElement('span');
@@ -57,13 +64,10 @@ export function setupReports() {
     el('pairs').replaceChildren();
     for (const pair of a.topConversations) {
       const row = el('pairs').insertRow();
-      for (const v of [
-        pair.endpointA,
-        pair.endpointB,
-        number(pair.packets),
-        number(pair.capturedBytes),
-      ])
-        cell(row, v);
+      endpoint(row, pair.endpointA);
+      endpoint(row, pair.endpointB);
+      cell(row, number(pair.packets));
+      cell(row, number(pair.capturedBytes));
     }
     if (!a.topConversations.length) cell(el('pairs').insertRow(), 'No IP conversations');
 
@@ -79,11 +83,12 @@ export function setupReports() {
     for (const flow of flows || []) {
       const row = table.insertRow();
       cell(row, flow.transport.toUpperCase());
-      cell(row, socketLabel(flow.endpointA, flow.serviceA));
-      cell(row, socketLabel(flow.endpointB, flow.serviceB));
+      endpoint(row, flow.endpointA.address, socketLabel(flow.endpointA, flow.serviceA));
+      endpoint(row, flow.endpointB.address, socketLabel(flow.endpointB, flow.serviceB));
       cell(row, number(flow.packets));
       cell(row, number(flow.capturedBytes));
     }
+    showEndpointLabels(report, endpointCells);
   }
   async function open(id) {
     const token = ++detailRequest;

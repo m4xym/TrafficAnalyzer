@@ -3,7 +3,7 @@ namespace TrafficAnalyzer.Core;
 public enum TrafficProtocol { Other, Tcp, Udp, Icmp }
 
 public readonly record struct FrameInfo(TrafficProtocol Protocol, string? Source, string? Destination,
-    ushort? SourcePort = null, ushort? DestinationPort = null);
+    ushort? SourcePort = null, ushort? DestinationPort = null, DnsAnswer[]? DnsResponse = null);
 public sealed record TrafficBucket(long UnixSecond, long Packets, long CapturedBytes);
 public sealed record Conversation(string EndpointA, string EndpointB, long Packets, long CapturedBytes);
 public readonly record struct SocketEndpoint(string Address, ushort Port) : IComparable<SocketEndpoint>
@@ -24,7 +24,7 @@ public sealed record TrafficAnalysis(
     Conversation[] TopConversations,
     DateTime? FirstPacketUtc,
     DateTime? LastPacketUtc,
-    TransportConversation[]? TransportConversations = null);
+    TransportConversation[]? TransportConversations = null, ObservedDns[]? ObservedDns = null);
 
 internal struct Counts
 {
