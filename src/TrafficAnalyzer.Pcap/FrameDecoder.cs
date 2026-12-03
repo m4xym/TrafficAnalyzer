@@ -105,6 +105,7 @@ internal static class FrameDecoder
         {
             SourcePort = (ushort)U16(payload),
             DestinationPort = (ushort)U16(payload[2..]),
+            InitialSyn = frame.Protocol == TrafficProtocol.Tcp && (payload[13] & 0x17) == 0x02,
             DnsResponse = message.IsEmpty ? null : DnsDecoder.Read(message)
         };
     }

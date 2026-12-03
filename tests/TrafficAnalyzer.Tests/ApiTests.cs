@@ -119,9 +119,10 @@ public class ApiTests : IDisposable
             Assert.Equal(HttpStatusCode.Created, response.StatusCode);
             var report = (await response.Content.ReadFromJsonAsync<SavedReport>())!;
             id = report.Id;
-            Assert.Equal(4, report.SchemaVersion);
+            Assert.Equal(5, report.SchemaVersion);
             Assert.Equal(6, report.Packets);
             Assert.Equal(277, report.CapturedBytes);
+            Assert.Empty(report.Analysis!.Activity!.Findings);
             var analysis = Assert.IsType<TrafficAnalysis>(report.Analysis);
             Assert.Equal(3L, analysis.TransportConversations!.Sum(flow => flow.Packets));
             Assert.Contains(analysis.TransportConversations!, flow => flow.Transport == "tcp" &&
@@ -249,6 +250,27 @@ public class ApiTests : IDisposable
         Assert.Equal(4u, evidence[0].TtlSeconds);
         Assert.Equal(TimeSpan.FromSeconds(2), evidence[0].MatchedUtc - evidence[0].AnswerUtc);
         Assert.Equal("2001:db8::99", evidence[2].Address);
+    }
+
+    [Theory]
+    [InlineData("ctu13-donbot-syn-headers.pcap", 25, 40)]
+    [InlineData("ctu13-sogou-syn-headers.pcap", 80, 13)]
+    public async Task BotnetExcerptsProducePersistedEvidence(string fixture, int port, int hosts)
+    {
+        using var host = OpenHost();
+        using var client = host.CreateClient();
+        using var content = new ByteArrayContent(Fixture(fixture));
+        using var response = await client.PostAsync("/api/captures/import", content);
+        response.EnsureSuccessStatusCode();
+        var imported = (await response.Content.ReadFromJsonAsync<SavedReport>())!;
+        var saved = await client.GetFromJsonAsync<SavedReport>($"/api/reports/{imported.Id}");
+        var summary = saved!.Analysis!.Activity!;
+        var finding = Assert.Single(summary.Findings);
+        Assert.Equal("147.32.84.165", finding.Source);
+        Assert.Equal("host-fanout", finding.Pattern);
+        Assert.Equal(port, finding.Port);
+        Assert.Equal(hosts, finding.DistinctCount);
+        Assert.False(summary.TrackingLimited);
     }
 
     [Fact]

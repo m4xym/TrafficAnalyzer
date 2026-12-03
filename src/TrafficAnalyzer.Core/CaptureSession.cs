@@ -21,6 +21,7 @@ public sealed class CaptureSession(string interfaceName)
     private readonly Dictionary<long, Counts> buckets = new();
     private readonly Dictionary<(string A, string B), Counts> pairs = new();
     private readonly Dictionary<(TrafficProtocol Protocol, SocketEndpoint A, SocketEndpoint B), Counts> flows = new();
+    private readonly ActivityDetector activity = new();
     private readonly DnsObservations dns = new();
     private DateTime? first;
     private DateTime? last;
@@ -39,6 +40,8 @@ public sealed class CaptureSession(string interfaceName)
             Add(buckets, second, capturedLength);
             if (frame.Source is { } src && frame.Destination is { } dst)
             {
+                if (frame.InitialSyn && frame.DestinationPort is ushort port)
+                    activity.Record(utc, src, dst, port);
                 dns.Record(src, dst, utc, frame.DnsResponse);
                 var pair = string.CompareOrdinal(src, dst) <= 0 ? (src, dst) : (dst, src);
                 Add(pairs, pair, capturedLength);
@@ -84,7 +87,7 @@ public sealed class CaptureSession(string interfaceName)
             return new(Enum.GetValues<TrafficProtocol>().ToDictionary(
                 p => p.ToString().ToLowerInvariant(), p => protocols[(int)p]), timeline, top, first, last, transport,
                 dns.ForPairs(top.Select(c => (c.EndpointA, c.EndpointB))
-                    .Concat(transport.Select(c => (c.EndpointA.Address, c.EndpointB.Address)))));
+                    .Concat(transport.Select(c => (c.EndpointA.Address, c.EndpointB.Address)))), activity.Summarize());
         }
     }
 

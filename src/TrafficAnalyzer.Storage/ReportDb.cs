@@ -1,4 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Storage;
 using System.Text.Json;
 using TrafficAnalyzer.Core;
 
@@ -13,19 +16,31 @@ public sealed class ReportDb(DbContextOptions<ReportDb> options) : DbContext(opt
         Database.EnsureCreated();
         // Version 1 used EnsureCreated and has no EF migration history.
         using var tx = Database.BeginTransaction();
-        var columns = Database.SqlQueryRaw<string>(
-            """SELECT name AS Value FROM pragma_table_info('Reports')""").ToHashSet();
-        if (!columns.Contains("Analysis"))
-            Database.ExecuteSqlRaw("""ALTER TABLE "Reports" ADD COLUMN "Analysis" TEXT NULL""");
-        if (!columns.Contains("Title"))
-            Database.ExecuteSqlRaw("""ALTER TABLE "Reports" ADD COLUMN "Title" TEXT NULL""");
-        if (!columns.Contains("Notes"))
-            Database.ExecuteSqlRaw("""ALTER TABLE "Reports" ADD COLUMN "Notes" TEXT NULL""");
+        var columns = TableInfo(nameof(Reports)).Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string[] optionalColumns = [nameof(SavedReport.Analysis), nameof(SavedReport.Title), nameof(SavedReport.Notes)];
+        var upgrade = new MigrationBuilder(Database.ProviderName!);
+        foreach (var name in optionalColumns.Where(name => !columns.Contains(name)))
+            upgrade.AddColumn<string>(name, nameof(Reports), type: "TEXT", nullable: true);
+
+        var generator = this.GetService<IMigrationsSqlGenerator>();
+        var connection = this.GetService<IRelationalConnection>();
+        foreach (var command in generator.Generate(upgrade.Operations))
+            command.ExecuteNonQuery(connection);
         tx.Commit();
+    }
+
+    [DbFunction("pragma_table_info", IsBuiltIn = true)]
+    private IQueryable<TableColumn> TableInfo(string table) => FromExpression(() => TableInfo(table));
+
+    private sealed class TableColumn
+    {
+        public required string Name { get; init; }
     }
 
     protected override void OnModelCreating(ModelBuilder model)
     {
+        model.Entity<TableColumn>().HasNoKey().ToView("pragma_table_info")
+            .Property(c => c.Name).HasColumnName("name");
         model.Entity<SavedReport>().Property(r => r.Analysis)
             .HasConversion(
                 analysis => JsonSerializer.Serialize(analysis, JsonSerializerOptions.Default),
@@ -61,7 +76,7 @@ public sealed class SavedReport
             EndedUtc = offline ? analysis.LastPacketUtc ?? snapshot.StartedUtc : snapshot.SampledUtc,
             Packets = snapshot.Packets,
             CapturedBytes = snapshot.CapturedBytes,
-            SchemaVersion = 4,
+            SchemaVersion = 5,
             Analysis = analysis
         };
     }

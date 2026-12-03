@@ -23,6 +23,25 @@ export function setupReports() {
     td.textContent = value;
     return td;
   }
+  function showActivity(activity) {
+    const findings = activity?.findings || [];
+    el('activityTable').hidden = !findings.length;
+    const rows = el('activityRows');
+    rows.replaceChildren();
+    const description = activity == null ? 'Reimport the capture to evaluate activity rules.'
+      : findings.length ? 'Showing ' + findings.length + ' of ' + activity.matchingWindows + ' matching windows.'
+      : 'No TCP fan-out rule matched.';
+    el('activitySummary').textContent = description +
+      (activity?.trackingLimited ? ' Tracking limit reached; coverage is partial.' : '');
+    for (const f of findings) {
+      const row = rows.insertRow();
+      const hosts = f.pattern === 'host-fanout';
+      for (const value of [hosts ? 'Many hosts on one port' : 'Many ports on one host',
+        f.source, hosts ? 'TCP port ' + f.port : f.target,
+        f.distinctCount + (f.countCapped ? '+' : '') + (hosts ? ' hosts' : ' ports'),
+        new Date(f.minuteUtc).toISOString().slice(0, 19).replace('T', ' ')]) cell(row, value);
+    }
+  }
   function plot() {
     if (!selected?.analysis) return;
     const start = timeline[0]?.[0] ?? 0;
@@ -49,6 +68,7 @@ export function setupReports() {
     el('analysis').hidden = !a;
     el('legacy').hidden = !!a;
     if (!a) return;
+    showActivity(a.activity);
     const endpointCells = [];
     function endpoint(row, address, label = address) {
       endpointCells.push([cell(row, label), address]);

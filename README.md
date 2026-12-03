@@ -65,6 +65,27 @@ Use **Edit** to change a report’s title or notes. The original interface or fi
 
 The default database is `src/TrafficAnalyzer.Web/data/traffic.db` when running from the source tree. Set `Analyzer__DatabasePath` to choose another location for a foreground run. Existing summary-only reports remain readable.
 
+## Suspicious activity
+
+After a live capture stops or a PCAP is imported, open **Reports → Suspicious activity** in the report detail. Two rules count distinct destinations of initial TCP SYN packets (SYN set, ACK/RST/FIN clear) within fixed UTC calendar minutes:
+
+- **Many hosts on one port** flags a source contacting at least 12 distinct IPs on the same destination port.
+- **Many ports on one host** flags a source contacting at least 12 different destination ports on one target.
+
+Repeated SYNs to the same destination do not inflate the distinct count. Counts at 64 display as 64+. The report lists up to 20 matching windows with their source, destination, count and UTC minute. Each rule tracks up to 65,536 groups per capture and marks partial coverage if the limit is reached. Minute boundaries can split a burst. Approved inventory checks, mail relays and distributed web services can produce findings; investigate the host role and matching time window. A quiet result only describes these two TCP rules. Older reports require reimport to evaluate the original packet sequence.
+
+### Samples for offline import
+
+The two header-only PCAP excerpts come from Stratosphere Laboratory’s [CTU-13 dataset](https://www.stratosphereips.org/datasets-ctu13). Each preserves original timestamps and wire lengths for IPv4 initial SYN packets from one selected minute. Application payloads are omitted. The control is the existing synthetic mixed-protocol fixture. All three files are in `tests/TrafficAnalyzer.Tests/Fixtures/`.
+
+| File | Expected result |
+|---|---|
+| `ctu13-donbot-syn-headers.pcap` | 147.32.84.165 contacted 40 distinct destinations on TCP/25 during 2011-08-16 09:58 UTC. |
+| `ctu13-sogou-syn-headers.pcap` | 147.32.84.165 contacted 13 distinct destinations on TCP/80 during 2011-08-16 11:56 UTC. |
+| `mixed.pcapng` | No matching windows. |
+
+Original packet captures: [Donbot, scenario 6](https://mcfp.felk.cvut.cz/publicDatasets/CTU-Malware-Capture-Botnet-47/botnet-capture-20110816-donbot.pcap) and [Sogou, scenario 7](https://mcfp.felk.cvut.cz/publicDatasets/CTU-Malware-Capture-Botnet-48/botnet-capture-20110816-sogou.pcap). The scenario pages provide ground truth and bidirectional flow labels. Dataset citation: S. García, M. Grill, J. Stiborek and A. Zunino, “An empirical comparison of botnet detection methods,” Computers & Security, 2014, DOI 10.1016/j.cose.2014.05.011.
+
 ## HTTP API
 
 | Method | Path | Action |

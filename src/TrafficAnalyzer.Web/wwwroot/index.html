@@ -11,7 +11,7 @@
   <body>
     <header>
       <div class="bar">
-        <a class="brand" href="#live"><i class="mark" aria-hidden="true">▥</i>TrafficAnalyzer</a>
+        <a class="brand" href="#live">TrafficAnalyzer</a>
         <nav aria-label="Main">
           <a href="#live" id="liveLink">Live capture</a
           ><a href="#reports" id="reportsLink">Reports</a>
@@ -104,6 +104,12 @@
           <p id="notes"></p>
           <p id="legacy" hidden>Detailed analysis is unavailable for this report.</p>
           <div id="analysis">
+            <h3>Suspicious activity</h3>
+            <p id="activitySummary" class="muted"></p>
+            <div id="activityTable" class="scroll" hidden><table>
+              <thead><tr><th>Pattern</th><th>Source</th><th>Destination</th><th>Distinct count</th><th>Minute (UTC)</th></tr></thead>
+              <tbody id="activityRows"></tbody>
+            </table></div>
             <h3>Protocol breakdown</h3>
             <div id="protocols"></div>
             <h3>Captured bytes per second</h3>

@@ -1,12 +1,12 @@
 :root {
-  font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
-  color: #182d2d;
-  background: #f3f6f4;
+  font-family: Arial, sans-serif;
+  color: #18253a;
+  background: #f3f5f9;
   font-synthesis: none;
-  --ink: #132e2b;
-  --green: #07654c;
-  --border: #cbd7d1;
-  --muted: #52655f;
+  --ink: #13233f;
+  --blue: #0b5099;
+  --border: #cbd4e1;
+  --muted: #526075;
 }
 * {
   box-sizing: border-box;
@@ -16,7 +16,7 @@ body {
 }
 header {
   background: var(--ink);
-  color: #edf6f2;
+  color: #edf2fa;
 }
 .bar,
 main {
@@ -43,11 +43,10 @@ a {
   align-items: center;
 }
 .mark {
-  background: #aaedbf;
-  color: #143e31;
+  background: #aacfff;
+  color: #142f55;
   display: grid;
   place-items: center;
-  border-radius: 7px;
   width: 30px;
   height: 30px;
   font-style: normal;
@@ -63,11 +62,11 @@ nav a {
   border-bottom: 3px solid transparent;
   text-decoration: none;
   font-size: 14px;
-  color: #c6d8ce;
+  color: #c6d3e6;
   padding-top: 3px;
 }
 nav a[aria-current='page'] {
-  border-color: #9ee9b5;
+  border-color: #9ec9ff;
   color: white;
 }
 .connection {
@@ -75,7 +74,7 @@ nav a[aria-current='page'] {
   display: flex;
   align-items: center;
   gap: 8px;
-  font: 13px monospace;
+  font: 13px Arial, sans-serif;
 }
 .connection i {
   background: #cda46c;
@@ -84,7 +83,7 @@ nav a[aria-current='page'] {
   height: 8px;
 }
 .connection i.on {
-  background: #99ecb4;
+  background: #99c8ff;
 }
 main {
   padding-bottom: 48px;
@@ -129,20 +128,18 @@ small,
 }
 .pill {
   border: 1px solid var(--border);
-  background: #e9efea;
-  border-radius: 18px;
+  background: #e9eef6;
   padding: 5px 12px;
 }
 .pill.active {
-  background: #d6f5df;
-  color: var(--green);
+  background: #d6e8ff;
+  color: var(--blue);
 }
 .metrics,
 article,
 dialog {
   background: #fff;
   border: 1px solid var(--border);
-  border-radius: 12px;
 }
 .metrics {
   display: grid;
@@ -164,7 +161,7 @@ dialog {
 .metrics strong {
   display: block;
   margin-top: 8px;
-  font: 550 clamp(24px, 3.5vw, 40px) monospace;
+  font: 550 clamp(24px, 3.5vw, 40px) Arial, sans-serif;
   letter-spacing: -1.6px;
 }
 .columns {
@@ -212,14 +209,14 @@ select,
 textarea,
 button {
   font: inherit;
+  border-radius: 0;
 }
 input,
 select,
 textarea {
   width: 100%;
   padding: 10px;
-  border: 1px solid #b6c7bd;
-  border-radius: 6px;
+  border: 1px solid #b6c3d6;
   background: white;
   color: inherit;
 }
@@ -230,23 +227,22 @@ button {
   padding: 8px 14px;
   font-weight: 600;
   font-size: 14px;
-  border-radius: 7px;
   cursor: pointer;
 }
 button:hover {
-  background: #edf5f0;
+  background: #edf3fb;
 }
 button:disabled {
   opacity: 0.52;
   cursor: default;
 }
 .primary {
-  background: var(--green);
+  background: var(--blue);
   color: white;
-  border-color: var(--green);
+  border-color: var(--blue);
 }
 .primary:hover {
-  background: #094e3d;
+  background: #093d78;
 }
 #capture {
   width: 100%;
@@ -279,7 +275,7 @@ table {
 th,
 td {
   padding: 11px 9px;
-  border-bottom: 1px solid #e2eae4;
+  border-bottom: 1px solid #e2e8f2;
   font-size: 14px;
 }
 th {
@@ -288,14 +284,14 @@ th {
   font-weight: 550;
 }
 td button {
-  color: var(--green);
+  color: var(--blue);
   border: none;
   text-align: left;
   padding: 4px;
   overflow-wrap: anywhere;
 }
 tr.selected {
-  background: #eff7f1;
+  background: #eff5fd;
 }
 .pager,
 .actions {
@@ -320,14 +316,12 @@ tr.selected {
 }
 #protocols span {
   padding: 8px 12px;
-  background: #eef5f0;
-  border-radius: 6px;
-  font: 14px monospace;
+  background: #eef3fb;
+  font: 14px Arial, sans-serif;
 }
 #notice {
   background: #fff5dd;
   border: 1px solid #dccda5;
-  border-radius: 8px;
   padding: 12px;
   margin-top: 18px;
 }
@@ -336,14 +330,14 @@ dialog {
   color: inherit;
 }
 dialog::backdrop {
-  background: #10272166;
+  background: #101c3366;
 }
 dialog .actions,
 dialog p {
   margin-top: 20px;
 }
 :focus-visible {
-  outline: 3px solid #40977c;
+  outline: 3px solid #407cc4;
   outline-offset: 2px;
 }
 [hidden] {
@@ -409,7 +403,7 @@ dialog p {
   overflow-wrap: anywhere;
 }
 .comparisonKey strong {
-  color: #07654c;
+  color: #0b5099;
 }
 .comparisonKey + .comparisonKey strong {
   color: #8346a2;
@@ -417,7 +411,7 @@ dialog p {
 #rows input[type='checkbox'] {
   width: 1.1rem;
   height: 1.1rem;
-  accent-color: var(--green);
+  accent-color: var(--blue);
 }
 #reportsView .pager {
   flex-wrap: wrap;
