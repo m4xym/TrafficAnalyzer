@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.SignalR.Client;
 using TrafficAnalyzer.Core;
 using TrafficAnalyzer.Storage;
@@ -81,5 +82,10 @@ public class LiveCaptureTests
         Assert.Equal(started.SessionId, report.Id);
         Assert.True(report.Packets >= observed.Packets);
         Assert.True(report.CapturedBytes >= observed.CapturedBytes);
+        Assert.Equal("pcap", (await client.GetFromJsonAsync<JsonElement>($"/api/reports/{report.Id}"))
+            .GetProperty("captureFormat").GetString());
+        Assert.Equal(24 + 16 * report.Packets + report.CapturedBytes, report.CaptureFileBytes);
+        var first = await client.GetFromJsonAsync<JsonElement>($"/api/reports/{report.Id}/packets/1");
+        Assert.NotEmpty(first.GetProperty("frameBytes").GetBytesFromBase64());
     }
 }

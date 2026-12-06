@@ -13,7 +13,11 @@ Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
 var connection = new SqliteConnectionStringBuilder { DataSource = path }.ToString();
 builder.Services.AddDbContextFactory<ReportDb>(options => options.UseSqlite(connection));
-builder.Services.AddSingleton<OpenCapture>(_ => LiveCapture.Start);
+builder.Services.AddSingleton<OpenCapture>(services => (name, filter) =>
+{
+    using var db = services.GetRequiredService<IDbContextFactory<ReportDb>>().CreateDbContext();
+    return LiveCapture.Start(name, filter, new ReportCaptureFiles(db).NewStagingPath());
+});
 builder.Services.AddSingleton<CaptureCoordinator>();
 builder.Services.AddSingleton(_ => ServiceNames.Load("/etc/services"));
 builder.Services.AddHostedService<CaptureFeed>();
@@ -32,12 +36,14 @@ using (var db = app.Services.GetRequiredService<IDbContextFactory<ReportDb>>()
     .CreateDbContext())
 {
     db.Initialize();
+    new ReportCaptureFiles(db).Recover(app.Logger);
 }
 
 app.MapGet("/api/hostnames", HostnameLookup.Handle);
 app.MapPost("/api/providers", AwsRanges.Lookup);
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapGet("/api/interfaces", () => LiveCapture.Interfaces());
+app.MapPost("/api/packets/dissect", PacketDissectionEndpoint.Handle);
 
 app.MapPost("/api/captures", IResult (StartCapture request, CaptureCoordinator captures, ILogger<CaptureCoordinator> logger) =>
 {
@@ -59,6 +65,12 @@ app.MapPost("/api/captures", IResult (StartCapture request, CaptureCoordinator c
                 $"Live capture on {request.InterfaceName} was denied. Stop the backend and start it with scripts/run-live.sh to grant CAP_NET_RAW.",
                 statusCode: 422, title: "Capture permission denied");
         return Results.Problem(ex.Message, statusCode: 422, title: "Capture setup failed");
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+    {
+        logger.LogWarning(ex, "Could not create a live capture file for {InterfaceName}", request.InterfaceName);
+        return Results.Problem("Check the capture directory permissions and available disk space.",
+            statusCode: 500, title: "Could not create the live capture file");
     }
 });
 
@@ -98,6 +110,8 @@ app.MapGet("/api/reports", (ReportDb db, int? offset, int? limit) =>
 
 app.MapGet("/api/reports/{id:guid}", IResult (Guid id, ReportDb db) =>
     db.Reports.Find(id) is { } report ? Results.Ok(report) : Results.NotFound());
+app.MapGet("/api/reports/{id:guid}/packets", ReportPackets.List);
+app.MapGet("/api/reports/{id:guid}/packets/{number:long}", ReportPackets.Read);
 
 app.MapPatch("/api/reports/{id:guid}", ReportEdits.Update);
 app.MapDelete("/api/reports/{id:guid}", ReportEdits.Delete);

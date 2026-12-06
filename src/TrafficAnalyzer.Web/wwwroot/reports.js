@@ -3,6 +3,7 @@ import { api, bytes, date, el, json, notice, number } from './ui.js';
 import { chart } from './chart.js';
 
 import { setupComparison } from './comparison.js';
+import { setupReportPackets } from './report-packets.js';
 
 function socketLabel(endpoint, service) {
   const address = endpoint.address.includes(':') ? '[' + endpoint.address + ']' : endpoint.address;
@@ -16,6 +17,12 @@ export function setupReports() {
     detailRequest = 0,
     timeline = [];
   const comparison = setupComparison();
+  const packets = setupReportPackets();
+  const capturePickers = [
+    { button: el('import'), input: el('file'), inspect: false },
+    { button: el('openCaptureFile'), input: el('dissectorCaptureFile'), inspect: true },
+    { button: el('importOriginalCapture'), input: el('originalCaptureFile'), inspect: true },
+  ];
   const pageSize = 20;
   const name = (r) => r.title || r.interfaceName;
   function cell(row, value) {
@@ -48,6 +55,7 @@ export function setupReports() {
     chart(el('history'), timeline, start, (timeline.at(-1)?.[0] ?? start) + 1000, true);
   }
   function show(report) {
+    if (selected?.id !== report?.id) packets.close();
     selected = report;
     el('detail').hidden = !report;
     for (const row of el('rows').rows)
@@ -162,9 +170,9 @@ export function setupReports() {
   function saved(report) {
     ++detailRequest;
     offset = 0;
-    location.hash = 'reports';
     show(report);
-    load();
+    if (location.hash === '#reports') load();
+    else location.hash = 'reports';
   }
   el('prev').onclick = () => {
     offset = Math.max(0, offset - pageSize);
@@ -174,29 +182,33 @@ export function setupReports() {
     offset += pageSize;
     load();
   };
-  el('import').onclick = () => el('file').click();
-  el('file').onchange = async () => {
-    const file = el('file').files[0];
-    if (!file) return;
-    el('import').disabled = true;
-    el('import').textContent = 'Importing…';
-    notice();
+  async function importCapture(file, inspect) {
+    for (const { button } of capturePickers) button.disabled = true;
+    packets.close();
+    notice('Importing capture…');
     try {
       if (file.size > 512 * 1024 * 1024) throw new Error('Choose a capture up to 512 MiB.');
-      saved(
-        await api('captures/import?name=' + encodeURIComponent(file.name), {
-          method: 'POST',
-          body: file,
-        }),
-      );
+      const report = await api('captures/import?name=' + encodeURIComponent(file.name), {
+        method: 'POST',
+        body: file,
+      });
+      saved(report);
+      notice();
+      if (inspect) packets.open(report);
     } catch (e) {
       notice(e.message);
     } finally {
-      el('file').value = '';
-      el('import').disabled = false;
-      el('import').textContent = 'Import capture';
+      for (const { button } of capturePickers) button.disabled = false;
     }
-  };
+  }
+  for (const { button, input, inspect } of capturePickers) {
+    button.onclick = () => input.click();
+    input.onchange = () => {
+      const file = input.files[0];
+      input.value = '';
+      if (file && !button.disabled) importCapture(file, inspect);
+    };
+  }
   el('edit').onclick = () => {
     el('editTitle').value = selected.title || '';
     el('editTitle').placeholder = selected.interfaceName;
@@ -205,8 +217,12 @@ export function setupReports() {
   };
   el('remove').onclick = () => {
     el('deleteMessage').textContent =
-      'Permanently delete “' + name(selected) + '” from report history?';
+      'Permanently delete “' + name(selected) + '” from report history?' +
+      (selected.hasCapture ? ' This also deletes the saved capture file.' : '');
     el('confirm').showModal();
+  };
+  el('inspectPackets').onclick = () => {
+    if (selected) packets.open(selected);
   };
   for (const button of document.querySelectorAll('[data-close]'))
     button.onclick = () => button.closest('dialog').close();
@@ -244,5 +260,5 @@ export function setupReports() {
       show(null);
     });
   new ResizeObserver(plot).observe(el('history').parentElement);
-  return { load, saved };
+  return { load, saved, closePackets: packets.close };
 }

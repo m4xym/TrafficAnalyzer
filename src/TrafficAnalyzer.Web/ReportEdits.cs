@@ -35,7 +35,24 @@ internal static class ReportEdits
 
     public static IResult Delete(Guid id, ReportDb db, ILogger<ReportDb> logger)
     {
-        if (db.Reports.Where(r => r.Id == id).ExecuteDelete() == 0) return Results.NotFound();
+        using var transaction = db.Database.BeginTransaction();
+        var reports = db.Reports.Where(r => r.Id == id);
+        var report = reports.Select(r => new { r.CaptureFileName }).SingleOrDefault();
+        if (report is null) return Results.NotFound();
+
+        var captures = new ReportCaptureFiles(db);
+        var staged = captures.StageDeletion(report.CaptureFileName);
+        try
+        {
+            reports.ExecuteDelete();
+            transaction.Commit();
+        }
+        catch
+        {
+            if (staged is not null) File.Move(staged, captures.PathFor(report.CaptureFileName!));
+            throw;
+        }
+        if (staged is not null) ReportCaptureFiles.TryDelete(staged, logger);
         logger.LogInformation("Deleted report {ReportId}", id);
         return Results.NoContent();
     }

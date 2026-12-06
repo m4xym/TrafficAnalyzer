@@ -15,6 +15,7 @@
         <nav aria-label="Main">
           <a href="#live" id="liveLink">Live capture</a
           ><a href="#reports" id="reportsLink">Reports</a>
+          <a href="#dissector" id="dissectorLink">Packet dissector</a>
         </nav>
         <span class="connection"
           ><i id="indicator"></i><span id="connection">Connecting</span></span
@@ -97,6 +98,7 @@
           <div class="panelHead">
             <h2 id="title"></h2>
             <div class="actions">
+              <button id="inspectPackets">Inspect packets</button>
               <button id="edit">Edit</button><button id="remove" class="danger">Delete</button>
             </div>
           </div>
@@ -146,7 +148,97 @@
           </div>
         </article>
       </section>
+      <section id="dissectorView" hidden>
+        <div class="heading">
+          <h1>Packet dissector</h1>
+        </div>
+        <article id="dissectorCaptureSource">
+          <div class="panelHead">
+            <h2>Inspect packets</h2>
+            <div class="actions">
+              <a href="#reports">Browse reports</a>
+              <button id="openCaptureFile" type="button" class="primary">Open capture file</button>
+              <input id="dissectorCaptureFile" type="file" accept=".pcap,.pcapng,.cap" hidden />
+            </div>
+          </div>
+        </article>
+        <article>
+          <form id="dissectForm">
+            <label for="frameHex">Ethernet frame (hex)</label>
+            <p id="frameHexHelp" class="muted">Paste two hexadecimal digits per byte. Spaces and line breaks are accepted.</p>
+            <textarea id="frameHex" rows="5" required spellcheck="false" aria-describedby="frameHexHelp" aria-errormessage="dissectStatus"></textarea>
+            <div class="actions">
+              <button id="dissectButton" class="primary">Dissect frame</button>
+            </div>
+          </form>
+        </article>
+        <p id="dissectStatus" class="muted" role="status"></p>
+        <div id="packetResults" class="packet-results" hidden></div>
+      </section>
     </main>
+    <template id="packetResultTemplate">
+      <div class="packet-headers"></div>
+      <article class="packet-payload" hidden>
+        <div class="panelHead">
+          <h2>TCP payload</h2>
+          <span data-payload-size class="unit"></span>
+        </div>
+        <div data-payload-text hidden>
+          <h3>UTF-8 text</h3>
+          <pre></pre>
+        </div>
+        <div data-payload-hex hidden>
+          <h3>Hexadecimal</h3>
+          <pre></pre>
+        </div>
+      </article>
+    </template>
+    <dialog id="reportPacketsDialog" aria-labelledby="reportPacketsTitle">
+      <div class="panelHead">
+        <h2 id="reportPacketsTitle">Inspect packets</h2>
+        <button type="button" data-close autofocus>Close</button>
+      </div>
+      <p id="packetReportName" class="muted"></p>
+      <p id="packetPageStatus" class="muted" role="status"></p>
+      <button id="importOriginalCapture" type="button" class="primary" hidden>Import original capture</button>
+      <input id="originalCaptureFile" type="file" accept=".pcap,.pcapng,.cap" hidden />
+      <div class="scroll packet-list" id="packetList" hidden>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Packet</th>
+              <th scope="col">Captured at</th>
+              <th scope="col">Link type</th>
+              <th scope="col">Captured bytes</th>
+            </tr>
+          </thead>
+          <tbody id="packetRows"></tbody>
+        </table>
+      </div>
+      <div class="pager" id="packetPager" hidden>
+        <span class="unit" id="packetPageRange" aria-live="polite"></span>
+        <button type="button" id="previousPackets">Previous</button>
+        <button type="button" id="nextPackets">Next</button>
+        <form id="packetJump">
+          <label for="packetNumber">Packet number</label>
+          <input id="packetNumber" type="number" min="1" required />
+          <button>Go to packet</button>
+        </form>
+      </div>
+      <section id="reportFrame" hidden>
+        <div class="panelHead">
+          <h3 id="reportFrameTitle"></h3>
+          <a id="downloadFrame" download hidden>Download frame</a>
+        </div>
+        <p id="reportFrameStatus" class="muted" role="status"></p>
+        <div id="reportDissection" class="packet-results" hidden></div>
+        <details id="reportFrameBytes" hidden>
+          <summary>Frame bytes</summary>
+          <p id="framePreviewLimit" class="muted" hidden></p>
+          <pre></pre>
+        </details>
+      </section>
+    </dialog>
     <dialog id="comparison" aria-labelledby="comparisonTitle">
       <div class="panelHead">
         <h2 id="comparisonTitle">Report comparison</h2>

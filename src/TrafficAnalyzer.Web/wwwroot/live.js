@@ -95,6 +95,8 @@ export function setupLive(onSaved) {
       } else {
         const r = await api('captures/' + status.sessionId + '/stop', { method: 'POST' });
         onSaved(r);
+        if (!r.hasCapture)
+          notice('The live report was saved as a summary. Check the server log for the PCAP error.');
       }
     } catch (e) {
       notice(e.message);

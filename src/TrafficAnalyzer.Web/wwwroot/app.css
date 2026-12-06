@@ -430,3 +430,133 @@ td .resolveHost {
   display: block;
   overflow-wrap: anywhere;
 }
+
+#dissectForm label,
+#dissectStatus:empty {
+  margin-top: 0;
+}
+#dissectorCaptureSource {
+  margin-bottom: 16px;
+}
+#dissectorCaptureSource .actions {
+  flex-wrap: wrap;
+}
+#frameHexHelp {
+  margin: 0 0 8px;
+}
+#frameHex {
+  display: block;
+  resize: vertical;
+  font: 14px/1.5 monospace;
+}
+#dissectForm .actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.packet-results {
+  margin-top: 16px;
+}
+.packet-headers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  align-items: start;
+  gap: 16px;
+}
+.packet-fields {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 9px 14px;
+  margin: 16px 0;
+  font-size: 13px;
+}
+.packet-fields dt,
+.packet-headers summary {
+  color: var(--muted);
+}
+.packet-fields dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.packet-headers summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.packet-payload {
+  margin-top: 16px;
+}
+.packet-results pre,
+#reportFrameBytes pre {
+  margin: 8px 0 0;
+  padding: 11px;
+  max-height: 17rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  background: #f3f5f9;
+  border: 1px solid var(--border);
+  font: 13px/1.5 monospace;
+}
+
+#detail .actions {
+  flex-wrap: wrap;
+}
+#reportPacketsDialog {
+  width: min(980px, 94vw);
+  max-height: 88vh;
+  overflow-y: auto;
+}
+#packetPageStatus:empty {
+  margin: 0;
+}
+#importOriginalCapture {
+  margin-top: 12px;
+}
+.packet-list {
+  max-height: 19rem;
+  overflow: auto;
+}
+.packet-list th,
+.packet-list td {
+  white-space: nowrap;
+}
+.packet-list thead {
+  position: sticky;
+  top: 0;
+  background: white;
+}
+.packet-list button[aria-pressed='true'] {
+  background: #d6e8ff;
+  color: var(--blue);
+}
+#packetPager,
+#packetJump {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#packetJump {
+  margin-left: auto;
+}
+#packetJump label {
+  margin: 0;
+}
+#packetJump input {
+  width: 7ch;
+}
+#reportFrameTitle {
+  margin: 0;
+  font-size: 18px;
+}
+#reportFrame {
+  margin-top: 20px;
+}
+#reportFrameBytes {
+  margin-top: 16px;
+}
+#reportFrameBytes summary {
+  cursor: pointer;
+}

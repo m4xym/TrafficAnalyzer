@@ -17,19 +17,29 @@ internal static class OfflineImport
         if (string.IsNullOrWhiteSpace(label) || label.Length > 255)
             return Results.BadRequest(new { error = "Supply a capture name of 1 to 255 characters." });
 
-        var path = Path.GetTempFileName();
+        await using var db = await databases.CreateDbContextAsync(cancellation);
+        var captures = new ReportCaptureFiles(db);
+        var path = captures.NewStagingPath();
         try
         {
-            await using (var output = File.OpenWrite(path))
+            var options = new FileStreamOptions
             {
-                byte[] buffer = new byte[81920];
-                int count;
-                while ((count = await request.Body.ReadAsync(buffer, cancellation)) > 0)
-                {
-                    if (output.Length + count > MaxBytes) return Results.StatusCode(413);
-                    await output.WriteAsync(buffer.AsMemory(0, count), cancellation);
-                }
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.Read,
+                Options = FileOptions.Asynchronous | FileOptions.SequentialScan
+            };
+            if (!OperatingSystem.IsWindows())
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            await using var output = new FileStream(path, options);
+            byte[] buffer = new byte[81920];
+            int count;
+            while ((count = await request.Body.ReadAsync(buffer, cancellation)) > 0)
+            {
+                if (output.Length + count > MaxBytes) return Results.StatusCode(413);
+                await output.WriteAsync(buffer.AsMemory(0, count), cancellation);
             }
+            await output.FlushAsync(cancellation);
 
             SavedReport report;
             try
@@ -43,16 +53,16 @@ internal static class OfflineImport
                 return Results.UnprocessableEntity(new { error = "Invalid or unsupported capture file." });
             }
 
-            await using var db = await databases.CreateDbContextAsync(cancellation);
-            db.Reports.Add(report);
-            await db.SaveChangesAsync(cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            output.Flush(flushToDisk: true);
+            captures.Save(report, path, output);
             logger.LogInformation("Imported {CaptureName} as report {ReportId}: {Packets} packets, {CapturedBytes} bytes",
                 label, report.Id, report.Packets, report.CapturedBytes);
             return Results.Created($"/api/reports/{report.Id}", report);
         }
         finally
         {
-            File.Delete(path);
+            ReportCaptureFiles.TryDelete(path, logger);
         }
     }
 }

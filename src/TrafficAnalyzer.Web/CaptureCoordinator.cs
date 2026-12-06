@@ -12,10 +12,12 @@ public sealed record CaptureStatus(Guid? SessionId, string State, string? Filter
 public sealed class CaptureCoordinator(IDbContextFactory<ReportDb> databases, OpenCapture open,
     ILogger<CaptureCoordinator> logger, ServiceNames names) : IDisposable
 {
+    private sealed record PendingCapture(SavedReport Report, string? StagedPath);
+
     private readonly object gate = new();
     private ICaptureSource? active;
     private string? filter;
-    private SavedReport? pending;
+    private PendingCapture? pending;
     private bool stopping;
 
     public CaptureSnapshot Start(string name, string? requestedFilter)
@@ -43,7 +45,7 @@ public sealed class CaptureCoordinator(IDbContextFactory<ReportDb> databases, Op
         {
             if (active is not null)
                 return new(active.Session.Snapshot().SessionId, stopping ? "stopping" : "running", filter);
-            return pending is null ? new(null, "idle") : new(pending.Id, "pendingSave", pending.Filter);
+            return pending is null ? new(null, "idle") : new(pending.Report.Id, "pendingSave", pending.Report.Filter);
         }
     }
 
@@ -57,7 +59,17 @@ public sealed class CaptureCoordinator(IDbContextFactory<ReportDb> databases, Op
                 try
                 {
                     active.Stop();
-                    pending ??= SavedReport.FromSession(active.Session, filter, serviceName: names.Lookup);
+                    if (pending is null)
+                    {
+                        var report = SavedReport.FromSession(active.Session, filter, serviceName: names.Lookup);
+                        string? stagedPath = null;
+                        try { stagedPath = active.TakeCaptureFile(); }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            logger.LogError(ex, "Could not retain the PCAP for live capture {SessionId}", id);
+                        }
+                        pending = new(report, stagedPath);
+                    }
                     active.Dispose();
                 }
                 catch (Exception ex)
@@ -74,19 +86,22 @@ public sealed class CaptureCoordinator(IDbContextFactory<ReportDb> databases, Op
                 var existing = db.Reports.Find(id);
                 if (existing is not null)
                 {
-                    if (pending?.Id == id) pending = null;
+                    if (pending?.Report.Id == id)
+                    {
+                        if (pending.StagedPath is { } stagedPath) ReportCaptureFiles.TryDelete(stagedPath, logger);
+                        pending = null;
+                    }
                     return existing;
                 }
-                if (pending?.Id != id) return null;
-                var report = pending;
-                db.Reports.Add(report);
-                db.SaveChanges();
+                if (pending?.Report.Id != id) return null;
+                var report = pending.Report;
+                new ReportCaptureFiles(db).Save(report, pending.StagedPath);
                 pending = null;
                 logger.LogInformation("Saved live capture {SessionId} on {InterfaceName}: {Packets} packets, {CapturedBytes} bytes",
                     id, report.InterfaceName, report.Packets, report.CapturedBytes);
                 return report;
             }
-            catch (Exception ex) when (pending?.Id == id)
+            catch (Exception ex) when (pending?.Report.Id == id)
             {
                 throw new CaptureRetry("The report is pending save. Retry stop using the same session ID.", ex);
             }

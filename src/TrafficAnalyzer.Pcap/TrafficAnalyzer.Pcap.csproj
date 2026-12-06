@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\TrafficAnalyzer.Core\TrafficAnalyzer.Core.csproj" />
+    <InternalsVisibleTo Include="TrafficAnalyzer.Tests" />
   </ItemGroup>
 
   <ItemGroup>

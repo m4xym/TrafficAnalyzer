@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using TrafficAnalyzer.Core;
 
 namespace TrafficAnalyzer.Storage;
@@ -17,10 +18,13 @@ public sealed class ReportDb(DbContextOptions<ReportDb> options) : DbContext(opt
         // Version 1 used EnsureCreated and has no EF migration history.
         using var tx = Database.BeginTransaction();
         var columns = TableInfo(nameof(Reports)).Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        string[] optionalColumns = [nameof(SavedReport.Analysis), nameof(SavedReport.Title), nameof(SavedReport.Notes)];
+        string[] optionalColumns = [nameof(SavedReport.Analysis), nameof(SavedReport.Title), nameof(SavedReport.Notes),
+            nameof(SavedReport.CaptureFileName)];
         var upgrade = new MigrationBuilder(Database.ProviderName!);
         foreach (var name in optionalColumns.Where(name => !columns.Contains(name)))
             upgrade.AddColumn<string>(name, nameof(Reports), type: "TEXT", nullable: true);
+        if (!columns.Contains(nameof(SavedReport.CaptureFileBytes)))
+            upgrade.AddColumn<long>(nameof(SavedReport.CaptureFileBytes), nameof(Reports), type: "INTEGER", nullable: true);
 
         var generator = this.GetService<IMigrationsSqlGenerator>();
         var connection = this.GetService<IRelationalConnection>();
@@ -61,6 +65,11 @@ public sealed class SavedReport
     public long Packets { get; set; }
     public long CapturedBytes { get; set; }
     public TrafficAnalysis? Analysis { get; set; }
+    [JsonIgnore]
+    public string? CaptureFileName { get; set; }
+    public long? CaptureFileBytes { get; set; }
+    public bool HasCapture => CaptureFileName is not null;
+    public string? CaptureFormat => CaptureFileName is { } name ? Path.GetExtension(name).TrimStart('.') : null;
 
     public static SavedReport FromSession(CaptureSession session, string? filter, bool offline = false,
         Func<TrafficProtocol, ushort, string?>? serviceName = null)

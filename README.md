@@ -32,9 +32,9 @@ For a repeatable first capture:
 
 1. Open **Live capture**, select `lo`, enter `icmp and host 127.0.0.1` as the capture filter, and click **Start capture**.
 2. Run `ping -c 4 127.0.0.1` in another terminal. Watch the packet counter and traffic-rate chart.
-3. Click **Stop and save**. Open the resulting report to inspect the ICMP count and timeline.
+3. Click **Stop and save**. The report includes the live PCAP. Open the report and choose **Inspect packets** to view the captured frames.
 
-One live session can run at a time. Closing the browser leaves it running, and reopening the dashboard reconnects to it. If stopping or saving fails, retry from the dashboard while the backend is still running. The server holds a pending report in memory until SQLite saves it.
+One live session can run at a time. Closing the browser leaves it running, and reopening the dashboard reconnects to it. If stopping or saving fails, retry from the dashboard while the backend is still running. The server keeps the pending report and staged PCAP for the retry.
 
 Follow the service logs during capture:
 
@@ -61,9 +61,13 @@ Click **Resolve hostname** beside an IP in either conversation table to query th
 
 **Observed DNS names** are capture-time evidence for the displayed IP pairs. The analyzer reads successful A and AAAA answers and follows CNAME chains within a response. It associates the queried name with subsequent traffic between the DNS client and the returned address, in either direction, while the effective TTL is valid. Multiple candidate names can appear for one address. Each row includes the answer time and the first matched packet time. Capture DNS and application traffic together. Plain DNS on UDP/53 and single complete DNS messages on TCP/53 are supported. Encrypted DNS, fragmented DNS messages and TCP stream reassembly are outside this decoder. Records are processed in capture-file order. The session bounds its DNS cache to 4,096 client/address pairs and eight active names per pair. Older reports need reimport to acquire DNS evidence.
 
-Use **Edit** to change a report’s title or notes. The original interface or filename and the measurements stay attached to the report. **Delete** removes the saved report from SQLite. Imported files are read through a temporary upload that is removed after processing.
+Use **Edit** to change a report’s title or notes. The original interface or filename and the measurements stay attached to the report. **Delete** removes the saved report and its retained capture.
 
 The default database is `src/TrafficAnalyzer.Web/data/traffic.db` when running from the source tree. Set `Analyzer__DatabasePath` to choose another location for a foreground run. Existing summary-only reports remain readable.
+
+Open a saved report and choose **Inspect packets**. Select a packet from the list or enter its number to view its captured bytes and download the binary frame. Ethernet packets also show decoded headers and payload. For a summary-only report, **Import original capture** opens the original file as a new report with inspectable packets.
+
+The app stores the PCAP for each saved live capture and the original file for each import beside the SQLite database. For `data/traffic.db` the directory is `data/traffic.db.captures/`. SQLite holds the report, capture file name, and size. Back up or move the database and its capture directory together.
 
 ## Suspicious activity
 
@@ -86,6 +90,13 @@ The two header-only PCAP excerpts come from Stratosphere Laboratory’s [CTU-13 
 
 Original packet captures: [Donbot, scenario 6](https://mcfp.felk.cvut.cz/publicDatasets/CTU-Malware-Capture-Botnet-47/botnet-capture-20110816-donbot.pcap) and [Sogou, scenario 7](https://mcfp.felk.cvut.cz/publicDatasets/CTU-Malware-Capture-Botnet-48/botnet-capture-20110816-sogou.pcap). The scenario pages provide ground truth and bidirectional flow labels. Dataset citation: S. García, M. Grill, J. Stiborek and A. Zunino, “An empirical comparison of botnet detection methods,” Computers & Security, 2014, DOI 10.1016/j.cose.2014.05.011.
 
+## Packet dissector
+
+In **Packet dissector**, choose **Open capture file** to import a PCAP or PCAPNG and open its packet list.
+To inspect a single Ethernet frame, paste its hexadecimal bytes and select **Dissect frame**. The dashboard
+shows the available Ethernet, IPv4 or IPv6, and TCP headers with captured payload in hexadecimal and,
+when valid, UTF-8 text.
+
 ## HTTP API
 
 | Method | Path | Action |
@@ -98,10 +109,13 @@ Original packet captures: [Donbot, scenario 6](https://mcfp.felk.cvut.cz/publicD
 | GET | `/api/captures/current` | Read current counters, or receive HTTP 204 when inactive |
 | POST | `/api/captures/{id}/stop` | Stop and save a session, or retry using the same ID |
 | POST | `/api/captures/import?name=FILE` | Import raw PCAP or PCAPNG bytes and return a saved report |
+| POST | `/api/packets/dissect` | Inspect one raw Ethernet frame up to 128 KiB |
 | GET | `/api/reports?offset=0&limit=50` | Page through report summaries |
 | GET | `/api/reports/{id}` | Read a report with its analysis |
+| GET | `/api/reports/{id}/packets?offset=0&limit=25` | Page through a retained capture in file order |
+| GET | `/api/reports/{id}/packets/{number}` | Read a 1-based packet with captured bytes and Ethernet dissection when available |
 | PATCH | `/api/reports/{id}` | Update `title`, `notes`, or both |
-| DELETE | `/api/reports/{id}` | Delete a saved report |
+| DELETE | `/api/reports/{id}` | Delete a saved report and its capture |
 
 The SignalR hub at `/hubs/traffic` emits `snapshot` events during live capture. To exercise the HTTP API independently of the dashboard, import the same fixture with curl:
 
@@ -119,6 +133,11 @@ curl -fsS --data-binary @tests/TrafficAnalyzer.Tests/Fixtures/mixed.pcapng \
 | `src/TrafficAnalyzer.Storage` | EF Core SQLite persistence and database schema upgrades |
 | `src/TrafficAnalyzer.Web` | HTTP API, capture lifecycle, SignalR feed, and dashboard assets in `wwwroot/` |
 | `tests/TrafficAnalyzer.Tests` | Session, API, storage, import, and live integration tests |
+
+Call `FrameDecoder.Dissect(frameBytes)` in `TrafficAnalyzer.Pcap` to inspect a single Ethernet frame.
+The result includes the available Ethernet, IPv4 or IPv6, and TCP headers. It includes captured
+TCP payload bytes and exposes `PayloadText` when those bytes are valid UTF-8. The dissector
+reports truncated or malformed input and inspects one frame at a time.
 
 Run the regular suite from the repository root:
 

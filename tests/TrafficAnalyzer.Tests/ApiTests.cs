@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 using TrafficAnalyzer.Web.Providers;
@@ -9,6 +10,8 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using SharpPcap;
+using SharpPcap.LibPcap;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using TrafficAnalyzer.Storage;
@@ -20,8 +23,9 @@ namespace TrafficAnalyzer.Tests;
 public class ApiTests : IDisposable
 {
     private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory();
-    private WebApplicationFactory<CaptureHub> OpenHost() =>
-        new TestHost(Path.Combine(directory.FullName, "reports.db"));
+    private string DatabasePath => Path.Combine(directory.FullName, "reports.db");
+    private string CaptureDirectory => DatabasePath + ".captures";
+    private WebApplicationFactory<CaptureHub> OpenHost() => new TestHost(DatabasePath);
 
     private sealed class TestHost(string path) : WebApplicationFactory<CaptureHub>
     {
@@ -51,6 +55,47 @@ public class ApiTests : IDisposable
         Assert.Equal(HttpStatusCode.NoContent,
             (await client.GetAsync("/api/captures/current")).StatusCode);
         Assert.Empty((await client.GetFromJsonAsync<SavedReport[]>("/api/reports"))!);
+    }
+
+    [Fact]
+    public async Task DissectsRawFrameAndRetainsCapturedPayloadOnTruncation()
+    {
+        using var host = OpenHost();
+        using var client = host.CreateClient();
+        byte[] frame = TcpFrame();
+
+        using var content = new ByteArrayContent(frame);
+        using var response = await client.PostAsync("/api/packets/dissect", content);
+        response.EnsureSuccessStatusCode();
+        var packet = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Complete", packet.GetProperty("status").GetString());
+        Assert.Equal("66:77:88:99:AA:BB", packet.GetProperty("ethernet").GetProperty("source").GetString());
+        Assert.Equal("192.0.2.1", packet.GetProperty("ip").GetProperty("source").GetString());
+        Assert.Equal(80, packet.GetProperty("tcp").GetProperty("destinationPort").GetInt32());
+        Assert.Equal("Psh, Ack", packet.GetProperty("tcp").GetProperty("flags").GetString());
+        Assert.Equal(frame[54..], packet.GetProperty("payload").GetBytesFromBase64());
+        Assert.Equal("Hello", packet.GetProperty("payloadText").GetString());
+
+        using var truncated = new ByteArrayContent(frame[..^2]);
+        using var partialResponse = await client.PostAsync("/api/packets/dissect", truncated);
+        partialResponse.EnsureSuccessStatusCode();
+        var partial = await partialResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Truncated", partial.GetProperty("status").GetString());
+        Assert.Equal("Hel", partial.GetProperty("payloadText").GetString());
+    }
+
+    [Theory]
+    [InlineData(0, HttpStatusCode.BadRequest)]
+    [InlineData(128 * 1024 + 1, HttpStatusCode.RequestEntityTooLarge)]
+    public async Task RejectsEmptyAndOversizedDissectionRequests(int length, HttpStatusCode status)
+    {
+        using var host = OpenHost();
+        using var client = host.CreateClient();
+        using var content = new ByteArrayContent(new byte[length]);
+        using var response = await client.PostAsync("/api/packets/dissect", content);
+        Assert.Equal(status, response.StatusCode);
+        var error = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(string.IsNullOrWhiteSpace(error.GetProperty("error").GetString()));
     }
 
     [Fact]
@@ -104,6 +149,179 @@ public class ApiTests : IDisposable
 
     private static byte[] Fixture(string name) =>
         File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", name));
+
+    private static byte[] TcpFrame() => Convert.FromHexString(
+        "00112233445566778899AABB0800" +
+        "4500002D1234400040063C60C0000201C6336402" +
+        "C3500050000000010000000250181000CC1A0000" +
+        "48656C6C6F");
+
+    private static byte[] SampleCapture(byte[][] frames, bool pcapng = false, ushort linkType = 1)
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        if (pcapng)
+        {
+            // Section Header and Interface Description blocks.
+            writer.Write(Convert.FromHexString(
+                "0A0D0D0A1C0000004D3C2B1A01000000FFFFFFFFFFFFFFFF1C000000" +
+                "0100000014000000"));
+            writer.Write(linkType);
+            writer.Write((ushort)0);
+            writer.Write(65535);
+            writer.Write(20);
+        }
+        else
+        {
+            writer.Write(Convert.FromHexString("D4C3B2A1020004000000000000000000FFFF0000"));
+            writer.Write((uint)linkType);
+        }
+        for (int index = 0; index < frames.Length; index++)
+        {
+            var frame = frames[index];
+            int seconds = 1700000000 + index;
+            if (pcapng)
+            {
+                int padding = (4 - frame.Length % 4) % 4;
+                int size = 32 + frame.Length + padding;
+                long micros = seconds * 1_000_000L;
+                writer.Write(6);
+                writer.Write(size);
+                writer.Write(0);
+                writer.Write((uint)(micros >> 32));
+                writer.Write((uint)micros);
+                writer.Write(frame.Length);
+                writer.Write(frame.Length);
+                writer.Write(frame);
+                writer.Write(new byte[padding]);
+                writer.Write(size);
+            }
+            else
+            {
+                writer.Write(seconds);
+                writer.Write(0);
+                writer.Write(frame.Length);
+                writer.Write(frame.Length);
+                writer.Write(frame);
+            }
+        }
+        return stream.ToArray();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RetainsImportedCaptureAndInspectsPacketsAcrossRestarts(bool pcapng)
+    {
+        byte[] first = TcpFrame();
+        byte[] second = [.. first, 0, 0];
+        byte[] capture = SampleCapture([first, second], pcapng);
+        var format = pcapng ? "pcapng" : "pcap";
+        Guid id;
+        string storedPath;
+        using (var host = OpenHost())
+        {
+            using var client = host.CreateClient();
+            using var content = new ByteArrayContent(capture);
+            using var response = await client.PostAsync("/api/captures/import?name=example.cap", content);
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            var report = await response.Content.ReadFromJsonAsync<JsonElement>();
+            id = report.GetProperty("id").GetGuid();
+            Assert.True(report.GetProperty("hasCapture").GetBoolean());
+            Assert.Equal(format, report.GetProperty("captureFormat").GetString());
+            Assert.Equal(capture.Length, report.GetProperty("captureFileBytes").GetInt64());
+            storedPath = Assert.Single(Directory.EnumerateFiles(CaptureDirectory));
+            Assert.Equal(id.ToString("N") + "." + format, Path.GetFileName(storedPath));
+            Assert.Equal(capture, File.ReadAllBytes(storedPath));
+            if (!OperatingSystem.IsWindows())
+                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(storedPath));
+        }
+
+        // Simulate an interruption after moving a capture aside and before changing the report row.
+        File.Move(storedPath, storedPath + ".deleting");
+        using var reopened = OpenHost();
+        using var reader = reopened.CreateClient();
+        string packets = $"/api/reports/{id}/packets";
+        var page = await reader.GetFromJsonAsync<JsonElement>(packets + "?offset=1&limit=1");
+        Assert.Equal(2, page.GetProperty("total").GetInt32());
+        var item = Assert.Single(page.GetProperty("packets").EnumerateArray());
+        Assert.Equal(2, item.GetProperty("number").GetInt64());
+        Assert.Equal("Ethernet", item.GetProperty("linkType").GetString());
+        Assert.Equal(second.Length, item.GetProperty("capturedBytes").GetInt32());
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1700000001).UtcDateTime,
+            item.GetProperty("timestampUtc").GetDateTime());
+
+        var packet = await reader.GetFromJsonAsync<JsonElement>(packets + "/2");
+        Assert.Equal(second, packet.GetProperty("frameBytes").GetBytesFromBase64());
+        var dissection = packet.GetProperty("dissection");
+        Assert.Equal("Complete", dissection.GetProperty("status").GetString());
+        Assert.Equal("Hello", dissection.GetProperty("payloadText").GetString());
+        using var beyond = await reader.GetAsync(packets + "/3");
+        Assert.Equal(HttpStatusCode.NotFound, beyond.StatusCode);
+
+        using var deleted = await reader.DeleteAsync($"/api/reports/{id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.Empty(Directory.EnumerateFiles(CaptureDirectory));
+        using var missing = await reader.GetAsync(packets);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
+    public async Task ReturnsOriginalBytesForRawIpCapture()
+    {
+        using var host = OpenHost();
+        using var client = host.CreateClient();
+        byte[] frame = TcpFrame()[14..];
+        using var content = new ByteArrayContent(SampleCapture([frame], linkType: 101));
+        using var response = await client.PostAsync("/api/captures/import", content);
+        response.EnsureSuccessStatusCode();
+        var report = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var id = report.GetProperty("id").GetGuid();
+
+        var packet = await client.GetFromJsonAsync<JsonElement>($"/api/reports/{id}/packets/1");
+        Assert.Equal(frame, packet.GetProperty("frameBytes").GetBytesFromBase64());
+        Assert.Equal(JsonValueKind.Null, packet.GetProperty("dissection").ValueKind);
+    }
+
+    [Fact]
+    public async Task CleansUpFailedImportsAndRestoresCaptureAfterFailedDeletion()
+    {
+        using var host = OpenHost();
+        using var client = host.CreateClient();
+        using var invalid = new ByteArrayContent(new byte[] { 1, 2, 3 });
+        using var badRequest = await client.PostAsync("/api/captures/import", invalid);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, badRequest.StatusCode);
+        Assert.Empty(Directory.EnumerateFiles(CaptureDirectory));
+
+        using var db = host.Services.GetRequiredService<IDbContextFactory<ReportDb>>().CreateDbContext();
+        db.Database.ExecuteSqlRaw("""
+            CREATE TRIGGER fail_insert BEFORE INSERT ON Reports
+            BEGIN SELECT RAISE(ABORT, 'Simulated import failure'); END;
+            """);
+        byte[] capture = SampleCapture([TcpFrame()]);
+        using var rejectedContent = new ByteArrayContent(capture);
+        using var failed = await client.PostAsync("/api/captures/import", rejectedContent);
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+        Assert.Empty(db.Reports);
+        Assert.Empty(Directory.EnumerateFiles(CaptureDirectory));
+        db.Database.ExecuteSqlRaw("DROP TRIGGER fail_insert");
+
+        using var content = new ByteArrayContent(capture);
+        using var imported = await client.PostAsync("/api/captures/import", content);
+        imported.EnsureSuccessStatusCode();
+        var report = await imported.Content.ReadFromJsonAsync<JsonElement>();
+        string path = "/api/reports/" + report.GetProperty("id").GetGuid();
+        string archived = Assert.Single(Directory.EnumerateFiles(CaptureDirectory));
+        db.Database.ExecuteSqlRaw("""
+            CREATE TRIGGER fail_delete BEFORE DELETE ON Reports
+            BEGIN SELECT RAISE(ABORT, 'Simulated delete failure'); END;
+            """);
+        using var deletion = await client.DeleteAsync(path);
+        Assert.Equal(HttpStatusCode.InternalServerError, deletion.StatusCode);
+        Assert.Equal(archived, Assert.Single(Directory.EnumerateFiles(CaptureDirectory)));
+        using var inspected = await client.GetAsync(path + "/packets/1");
+        Assert.Equal(HttpStatusCode.OK, inspected.StatusCode);
+    }
 
     [Fact]
     public async Task OfflineFormatsProduceTheSameReportAcrossRestarts()
@@ -287,28 +505,67 @@ public class ApiTests : IDisposable
         Assert.Empty((await client.GetFromJsonAsync<SavedReport[]>("/api/reports"))!);
     }
 
-    private sealed class FlakyCapture(string name) : ICaptureSource
+    private sealed class FlakyCapture(CaptureSession session, string stagedPath) : ICaptureSource
     {
-        public CaptureSession Session { get; } = new(name);
+        public CaptureSession Session => session;
+        private string? staged = stagedPath;
         private int attempts;
         public void Stop()
         {
             if (++attempts == 1) throw new IOException("Simulated stop failure");
         }
-        public void Dispose() { }
+        public string? TakeCaptureFile()
+        {
+            var path = staged;
+            staged = null;
+            return path;
+        }
+        public void Dispose()
+        {
+            if (staged is { } unused) File.Delete(unused);
+        }
     }
 
     [Fact]
     public async Task StopCanRecoverFromDeviceThenDatabaseFailure()
     {
+        byte[] frame = TcpFrame();
+        byte[] capture = SampleCapture([frame]);
+        int wireBytes = frame.Length + 20;
+        BinaryPrimitives.WriteInt32LittleEndian(capture.AsSpan(36), wireBytes);
+        var samplePath = Path.Combine(directory.FullName, "recording-source.pcap");
+        File.WriteAllBytes(samplePath, capture);
+
+        ICaptureSource Replay(string name)
+        {
+            Directory.CreateDirectory(CaptureDirectory);
+            var staged = Path.Combine(CaptureDirectory, Guid.NewGuid().ToString("N") + ".upload");
+            using var reader = new CaptureFileReaderDevice(samplePath);
+            reader.Open();
+            Assert.Equal(GetPacketStatus.PacketRead, reader.GetNextPacket(out var packet));
+            using var recorder = new PcapRecorder(staged, new DeviceConfiguration
+            {
+                LinkLayerType = reader.LinkType,
+                TimestampResolution = reader.TimestampResolution,
+                Snaplen = 65535
+            });
+            recorder.Write(packet);
+            Assert.Equal(staged, recorder.Take(1, frame.Length));
+            return new FlakyCapture(CaptureFile.Read(staged, name, CancellationToken.None), staged);
+        }
+
         using var original = OpenHost();
         using var host = original.WithWebHostBuilder(b => b.ConfigureServices(services =>
-            services.AddSingleton<OpenCapture>(_ => (name, filter) => new FlakyCapture(name))));
+            services.AddSingleton<OpenCapture>(_ => (name, filter) => Replay(name))));
         using var client = host.CreateClient();
         var request = new { interfaceName = "test" };
         using var start = await client.PostAsJsonAsync("/api/captures", request);
+        start.EnsureSuccessStatusCode();
         var id = (await start.Content.ReadFromJsonAsync<CaptureSnapshot>())!.SessionId;
         var path = $"/api/captures/{id}/stop";
+        var staged = Assert.Single(Directory.EnumerateFiles(CaptureDirectory));
+        Assert.EndsWith(".upload", staged);
+        byte[] recorded = File.ReadAllBytes(staged);
         using var db = host.Services.GetRequiredService<IDbContextFactory<ReportDb>>().CreateDbContext();
         db.Database.ExecuteSqlRaw("""
             CREATE TRIGGER fail_save BEFORE INSERT ON Reports
@@ -321,11 +578,30 @@ public class ApiTests : IDisposable
                 await client.GetFromJsonAsync<CaptureStatus>("/api/captures/status"));
             Assert.Equal(HttpStatusCode.Conflict,
                 (await client.PostAsJsonAsync("/api/captures", request)).StatusCode);
+            Assert.Equal(staged, Assert.Single(Directory.EnumerateFiles(CaptureDirectory)));
+            Assert.Equal(recorded, File.ReadAllBytes(staged));
         }
         db.Database.ExecuteSqlRaw("DROP TRIGGER fail_save");
         var stops = await Task.WhenAll(client.PostAsync(path, null), client.PostAsync(path, null));
         Assert.All(stops, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
-        Assert.Equal(id, Assert.Single(db.Reports.AsNoTracking()).Id);
+        var saved = Assert.Single(db.Reports.AsNoTracking());
+        Assert.Equal(id, saved.Id);
+        Assert.True(saved.HasCapture);
+        Assert.Equal(recorded.LongLength, saved.CaptureFileBytes);
+        var archived = Assert.Single(Directory.EnumerateFiles(CaptureDirectory));
+        Assert.Equal(id.ToString("N") + ".pcap", Path.GetFileName(archived));
+        Assert.Equal(recorded, File.ReadAllBytes(archived));
+        using (var reader = new CaptureFileReaderDevice(archived))
+        {
+            reader.Open();
+            Assert.Equal(GetPacketStatus.PacketRead, reader.GetNextPacket(out var archivedPacket));
+            Assert.Equal((uint)wireBytes, Assert.IsType<PcapHeader>(archivedPacket.Header).PacketLength);
+        }
+        var packet = await client.GetFromJsonAsync<JsonElement>($"/api/reports/{id}/packets/1");
+        Assert.Equal(frame, packet.GetProperty("frameBytes").GetBytesFromBase64());
+        Assert.Equal("Hello", packet.GetProperty("dissection").GetProperty("payloadText").GetString());
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1700000000).UtcDateTime,
+            packet.GetProperty("info").GetProperty("timestampUtc").GetDateTime());
         Assert.Equal(new CaptureStatus(null, "idle"),
             await client.GetFromJsonAsync<CaptureStatus>("/api/captures/status"));
         Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync("/api/captures", request)).StatusCode);
@@ -335,7 +611,7 @@ public class ApiTests : IDisposable
     public async Task LegacyDatabaseIsUpgradedInPlace()
     {
         var id = Guid.NewGuid();
-        using (var connection = new SqliteConnection($"Data Source={Path.Combine(directory.FullName, "reports.db")};Pooling=False"))
+        using (var connection = new SqliteConnection($"Data Source={DatabasePath};Pooling=False"))
         {
             connection.Open();
             using var command = connection.CreateCommand();
@@ -354,7 +630,10 @@ public class ApiTests : IDisposable
         Assert.Equal(1, report!.SchemaVersion);
         Assert.Equal(100, report.CapturedBytes);
         Assert.Null(report.Analysis);
-        using var content = new ByteArrayContent(Fixture("mixed.pcap"));
+        Assert.Null(report.CaptureFileBytes);
+        using var packets = await client.GetAsync($"/api/reports/{id}/packets");
+        Assert.Equal(HttpStatusCode.NotFound, packets.StatusCode);
+        using var content = new ByteArrayContent(SampleCapture([TcpFrame()]));
         Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/captures/import", content)).StatusCode);
     }
 
