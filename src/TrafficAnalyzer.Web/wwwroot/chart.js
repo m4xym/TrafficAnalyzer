@@ -1,3 +1,5 @@
+import { locale, number } from './ui.js';
+
 // Both charts use capture timestamps. Missing live intervals stay disconnected.
 export function chart(canvas, points, start, end, bars = false) {
   const width = canvas.clientWidth,
@@ -24,14 +26,12 @@ export function chart(canvas, points, start, end, bars = false) {
     ctx.stroke();
     ctx.fillStyle = '#50645b';
     ctx.fillText(
-      new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(
-        max * (1 - i / 4),
-      ),
+      number(max * (1 - i / 4), { notation: 'compact', maximumFractionDigits: 1 }),
       2,
       y + 4,
     );
   }
-  const clock = (t) => new Date(t).toLocaleTimeString(undefined, { hour12: false });
+  const clock = (t) => new Date(t).toLocaleTimeString(locale, { hour12: false });
   ctx.fillText(clock(start), left, height - 3);
   ctx.textAlign = 'right';
   ctx.fillText(clock(end), right, height - 3);

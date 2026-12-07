@@ -49,8 +49,8 @@ export function setupReportPackets() {
     const request = new AbortController();
     frameRequest = request;
     select(packetNumber);
-    el('reportFrameTitle').textContent = 'Packet ' + number(packetNumber);
-    frameStatus.textContent = 'Reading packet…';
+    el('reportFrameTitle').textContent = 'Пакет ' + number(packetNumber);
+    frameStatus.textContent = 'Читання пакета…';
     framePanel.hidden = false;
     framePanel.scrollIntoView({ block: 'nearest' });
     try {
@@ -65,7 +65,7 @@ export function setupReportPackets() {
       renderDissection(packet.dissection, dissection);
       frameStatus.textContent = packet.dissection
         ? dissectionStatusText[packet.dissection.status]
-        : packet.info.linkType + ' frame. View or download the captured bytes.';
+        : 'Кадр ' + packet.info.linkType + '. Можна переглянути або завантажити захоплені байти.';
     } catch (error) {
       if (!request.signal.aborted) frameStatus.textContent = error.message;
     }
@@ -78,12 +78,12 @@ export function setupReportPackets() {
     list.inert = busy;
   }
 
-  async function loadPage(skip) {
+  async function loadPage(skip, packetToOpen = 0) {
     pageRequest?.abort();
     clearFrame();
     const request = new AbortController();
     pageRequest = request;
-    pageStatus.textContent = 'Loading packets…';
+    pageStatus.textContent = 'Завантаження пакетів…';
     setPager(true);
     try {
       const page = await api('reports/' + reportId + '/packets?offset=' + skip + '&limit=' + pageSize,
@@ -98,7 +98,7 @@ export function setupReportPackets() {
         const button = document.createElement('button');
         button.textContent = number(packet.number);
         button.dataset.packet = packet.number;
-        button.setAttribute('aria-label', 'Inspect packet ' + packet.number);
+        button.setAttribute('aria-label', 'Переглянути пакет ' + number(packet.number));
         button.setAttribute('aria-pressed', 'false');
         button.onclick = () => inspect(packet.number);
         row.insertCell().append(button);
@@ -109,9 +109,10 @@ export function setupReportPackets() {
       list.hidden = !count;
       el('packetPager').hidden = !count;
       el('packetPageRange').textContent = count
-        ? number(offset + 1) + '–' + number(offset + count) + ' of ' + number(total)
+        ? number(offset + 1) + '–' + number(offset + count) + ' із ' + number(total)
         : '';
-      pageStatus.textContent = count ? '' : 'No packets in this capture.';
+      pageStatus.textContent = count ? '' : 'У цьому файлі захоплення немає пакетів.';
+      if (page.packets.some((packet) => packet.number === packetToOpen)) inspect(packetToOpen);
     } catch (error) {
       if (!request.signal.aborted) pageStatus.textContent = error.message;
     } finally {
@@ -130,7 +131,7 @@ export function setupReportPackets() {
     const binary = atob(frame.frameBytes.slice(0, Math.ceil(previewBytes / 3) * 4)).slice(0, previewBytes);
     const caption = el('framePreviewLimit');
     caption.hidden = frame.info.capturedBytes <= binary.length;
-    caption.textContent = caption.hidden ? '' : 'Showing the first ' + number(binary.length) + ' bytes.';
+    caption.textContent = caption.hidden ? '' : 'Показано перші ' + number(binary.length) + ' байтів.';
     rawText.textContent = hexDump(binary);
   });
 
@@ -142,7 +143,7 @@ export function setupReportPackets() {
     if (!dialog.open) cancel();
   });
   return {
-    open(report) {
+    open(report, packetNumber = 0) {
       cancel();
       reportId = report.id;
       offset = total = 0;
@@ -154,11 +155,12 @@ export function setupReportPackets() {
       importOriginal.hidden = report.hasCapture !== false;
       dialog.showModal();
       if (report.hasCapture) {
-        loadPage(0);
+        const skip = Math.floor(Math.max(0, packetNumber - 1) / pageSize) * pageSize;
+        loadPage(skip, packetNumber);
       } else {
         pageStatus.textContent = report.hasCapture === false
-          ? 'Import the original PCAP or PCAPNG to inspect its packets. This creates a new report.'
-          : 'Restart the updated TrafficAnalyzer server to enable packet inspection.';
+          ? 'Імпортуйте вихідний файл PCAP або PCAPNG, щоб створити новий звіт із доступом до пакетів.'
+          : 'Перезапустіть оновлений сервер TrafficAnalyzer, щоб переглядати пакети.';
       }
     },
     close() {

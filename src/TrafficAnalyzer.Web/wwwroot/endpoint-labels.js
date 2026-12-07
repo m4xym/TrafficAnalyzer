@@ -1,4 +1,4 @@
-import { api, date, el, json } from './ui.js';
+import { api, date, el, json, number } from './ui.js';
 
 function addHostnameActions(endpointCells) {
   const groups = new Map();
@@ -6,8 +6,8 @@ function addHostnameActions(endpointCells) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'resolveHost';
-    button.textContent = 'Resolve hostname';
-    button.setAttribute('aria-label', 'Resolve hostname for ' + ip);
+    button.textContent = 'Знайти ім’я вузла';
+    button.setAttribute('aria-label', 'Знайти ім’я вузла для адреси ' + ip);
     const output = document.createElement('small');
     output.setAttribute('role', 'status');
     cell.append(document.createElement('br'), button, output);
@@ -17,14 +17,14 @@ function addHostnameActions(endpointCells) {
     button.onclick = async () => {
       for (const peer of peers) {
         peer.button.disabled = true;
-        peer.output.textContent = 'Looking up…';
+        peer.output.textContent = 'Пошук…';
       }
       try {
         const result = await api('hostnames?address=' + encodeURIComponent(ip));
-        const label = result.hostname ? 'Resolved hostname: ' + result.hostname : 'No hostname found';
+        const label = result.hostname ? 'Ім’я вузла · ' + result.hostname : 'Ім’я вузла не знайдено';
         for (const peer of peers) {
           peer.output.textContent = label + ' · ' + date(result.lookedUpUtc);
-          peer.button.textContent = 'Resolve again';
+          peer.button.textContent = 'Повторити пошук';
         }
       } catch (error) {
         for (const peer of peers) peer.output.textContent = error.message;
@@ -47,28 +47,28 @@ export function showEndpointLabels(report, endpointCells) {
   api('providers', json('POST', [...addresses])).then(result => {
     const matches = Object.entries(result.labels);
     providers.hidden = !matches.length;
-    providers.textContent = 'AWS range snapshot published ' + date(result.publishedUtc) + '.';
+    providers.textContent = 'Діапазони IP-адрес AWS опубліковано ' + date(result.publishedUtc) + '.';
     for (const [cell, ip] of endpointCells) {
       const label = result.labels[ip];
       if (label) {
         const hint = document.createElement('small');
-        hint.textContent = 'Provider: ' + label;
+        hint.textContent = 'Постачальник · ' + label;
         cell.append(document.createElement('br'), hint);
       }
     }
-  }).catch(() => { providers.hidden = false; providers.textContent = 'Provider lookup unavailable.'; });
+  }).catch(() => { providers.hidden = false; providers.textContent = 'Дані про постачальника недоступні.'; });
 
   const rows = el('dnsLabels');
   rows.replaceChildren();
   el('dnsTable').hidden = !analysis.observedDns?.length;
   el('dnsNote').textContent = analysis.observedDns == null
-    ? 'Reimport the original capture to obtain DNS observations.'
+    ? 'Повторно імпортуйте вихідний файл захоплення, щоб переглянути дані DNS.'
     : analysis.observedDns.length
-      ? 'Answers observed for this client before matching traffic within the answer TTL.'
-      : 'No matching DNS answers observed for these conversations.';
+      ? 'Відповіді DNS, після яких зафіксовано відповідний трафік клієнта в межах TTL запису.'
+      : 'Відповідей DNS, пов’язаних із цим трафіком, не зафіксовано.';
   for (const item of analysis.observedDns || []) {
     const row = rows.insertRow();
     for (const value of [item.client, item.address, item.name, date(item.answerUtc),
-      item.ttlSeconds + ' s', date(item.matchedUtc)]) row.insertCell().textContent = value;
+      number(item.ttlSeconds) + ' с', date(item.matchedUtc)]) row.insertCell().textContent = value;
   }
 }

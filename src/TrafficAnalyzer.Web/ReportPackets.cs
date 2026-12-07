@@ -25,6 +25,10 @@ internal static class ReportPackets
         return packet is null ? Results.NotFound() : Results.Json(packet, PacketDissectionEndpoint.JsonOptions);
     });
 
+    public static IResult HttpTransactions(Guid id, ReportDb db, ILogger<ReportDb> logger,
+        CancellationToken cancellation) => WithCapture(id, db, logger,
+        (path, _) => Results.Ok(CaptureFile.ReadHttpTransactions(path, cancellation)));
+
     private static IResult WithCapture(Guid id, ReportDb db, ILogger<ReportDb> logger,
         Func<string, long, IResult> read)
     {

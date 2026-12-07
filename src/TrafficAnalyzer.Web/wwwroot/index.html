@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="uk">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -12,13 +12,13 @@
     <header>
       <div class="bar">
         <a class="brand" href="#live">TrafficAnalyzer</a>
-        <nav aria-label="Main">
-          <a href="#live" id="liveLink">Live capture</a
-          ><a href="#reports" id="reportsLink">Reports</a>
-          <a href="#dissector" id="dissectorLink">Packet dissector</a>
+        <nav aria-label="Основна навігація">
+          <a href="#live" id="liveLink">Захоплення</a
+          ><a href="#reports" id="reportsLink">Звіти</a>
+          <a href="#dissector" id="dissectorLink">Дисектор пакетів</a>
         </nav>
         <span class="connection"
-          ><i id="indicator"></i><span id="connection">Connecting</span></span
+          ><i id="indicator"></i><span id="connection">Підключення…</span></span
         >
       </div>
     </header>
@@ -26,123 +26,124 @@
       <p id="notice" role="status" hidden></p>
       <section id="liveView">
         <div class="heading">
-          <h1>Live capture</h1>
-          <span class="pill" id="state">Checking status</span>
+
+          <span class="pill" id="state">Перевірка стану…</span>
         </div>
         <div class="metrics">
-          <div><span>Packets captured</span><strong id="packets">—</strong></div>
-          <div><span>Captured bytes</span><strong id="bytes">—</strong></div>
-          <div><span>Elapsed time</span><strong id="elapsed">—</strong></div>
+          <div><span>Захоплені пакети</span><strong id="packets">—</strong></div>
+          <div><span>Захоплені байти</span><strong id="bytes">—</strong></div>
+          <div><span>Тривалість</span><strong id="elapsed">—</strong></div>
         </div>
         <div class="columns">
           <article>
             <div class="panelHead">
-              <h2>Traffic rate</h2>
-              <span class="unit">B/s · last 60 s</span>
+              <h2>Швидкість трафіку</h2>
+              <span class="unit">Б/с · останні 60 с</span>
             </div>
             <div class="plot">
-              <canvas id="rate" aria-label="Captured bytes per second over the last minute"></canvas
-              ><span id="plotHint">Waiting for capture</span>
+              <canvas id="rate" aria-label="Швидкість захоплення за останню хвилину, Б/с"></canvas
+              ><span id="plotHint">Очікування захоплення</span>
             </div>
           </article>
           <article>
-            <h2>Capture controls</h2>
+            <h2>Керування захопленням</h2>
             <form id="captureForm">
-              <label for="iface">Network interface</label
+              <label for="iface">Мережевий інтерфейс</label
               ><select id="iface">
-                <option value="">Select interface</option>
+                <option value="">Виберіть інтерфейс</option>
               </select>
-              <label for="filter">Capture filter <small>Optional</small></label
-              ><input id="filter" placeholder="e.g. tcp port 443" spellcheck="false" />
+              <label for="filter">Фільтр захоплення <small>Необов’язково</small></label
+              ><input id="filter" placeholder="напр. tcp port 443" spellcheck="false" />
               <p id="interfacesNote" class="muted" hidden></p>
-              <button class="primary" id="capture" disabled>Start capture</button>
+              <button class="primary" id="capture" disabled>Почати захоплення</button>
             </form>
           </article>
         </div>
       </section>
       <section id="reportsView" hidden>
         <div class="heading">
-          <h1>Reports</h1>
-          <button id="import" class="primary">Import capture</button>
+          <h1>Звіти</h1>
+          <button id="import" class="primary">Імпортувати захоплення</button>
           <input type="file" id="file" accept=".pcap,.pcapng,.cap" hidden />
         </div>
         <article>
           <div class="panelHead">
-            <h2>Saved reports</h2>
+            <h2>Збережені звіти</h2>
             <span id="pageLabel" class="unit"></span>
           </div>
           <div class="scroll">
-            <table>
+            <table class="report-list">
               <thead>
                 <tr>
-                  <th scope="col">Select</th>
-                  <th>Report</th>
-                  <th>Source</th>
-                  <th>Captured</th>
-                  <th>Packets</th>
-                  <th>Size</th>
+                  <th scope="col">Вибір</th>
+                  <th>Звіт</th>
+                  <th>Джерело</th>
+                  <th>Час захоплення</th>
+                  <th>Пакети</th>
+                  <th>Розмір</th>
                 </tr>
               </thead>
               <tbody id="rows"></tbody>
             </table>
           </div>
-          <p id="empty">No saved reports. Import a capture or stop a live session to save one.</p>
+          <p id="empty">Звітів ще немає. Імпортуйте файл або зупиніть і збережіть поточне захоплення.</p>
           <div class="pager">
-            <span id="compareCount" aria-live="polite">Select report A, then B</span>
-            <button id="clearCompare" disabled>Clear</button>
-            <button id="compare" disabled>Compare</button>
-            <button id="prev">Previous</button><button id="next">Next</button>
+            <span id="compareCount" aria-live="polite">Виберіть звіт A, потім B</span>
+            <button id="clearCompare" disabled>Очистити</button>
+            <button id="compare" disabled>Порівняти</button>
+            <button id="prev">Назад</button><button id="next">Далі</button>
           </div>
         </article>
         <article id="detail" hidden>
           <div class="panelHead">
             <h2 id="title"></h2>
             <div class="actions">
-              <button id="inspectPackets">Inspect packets</button>
-              <button id="edit">Edit</button><button id="remove" class="danger">Delete</button>
+              <button id="inspectPackets">Переглянути пакети</button>
+              <button id="inspectHttp">HTTP-транзакції</button>
+              <button id="edit">Редагувати</button><button id="remove" class="danger">Видалити</button>
             </div>
           </div>
           <p id="meta" class="muted"></p>
           <p id="notes"></p>
-          <p id="legacy" hidden>Detailed analysis is unavailable for this report.</p>
+          <p id="legacy" hidden>Детальний аналіз цього звіту недоступний.</p>
           <div id="analysis">
-            <h3>Suspicious activity</h3>
+            <h3>Підозріла активність</h3>
             <p id="activitySummary" class="muted"></p>
             <div id="activityTable" class="scroll" hidden><table>
-              <thead><tr><th>Pattern</th><th>Source</th><th>Destination</th><th>Distinct count</th><th>Minute (UTC)</th></tr></thead>
+              <thead><tr><th>Правило</th><th>Джерело</th><th>Ціль</th><th>Кількість унікальних цілей</th><th>Хвилина (UTC)</th></tr></thead>
               <tbody id="activityRows"></tbody>
             </table></div>
-            <h3>Protocol breakdown</h3>
+            <h3>Розподіл за протоколами</h3>
             <div id="protocols"></div>
-            <h3>Captured bytes per second</h3>
+            <h3>Захоплені байти за секунду</h3>
             <div class="plot">
-              <canvas id="history" aria-label="Captured bytes by capture timestamp"></canvas>
+              <canvas id="history" aria-label="Захоплені байти за часом захоплення"></canvas>
             </div>
-            <h3>Top conversations</h3>
+            <h3>Найактивніші пари адрес</h3>
             <div class="scroll">
               <table>
                 <thead>
                   <tr>
-                    <th>Endpoint A</th>
-                    <th>Endpoint B</th>
-                    <th>Packets</th>
-                    <th>Bytes</th>
+                    <th>Кінцева точка A</th>
+                    <th>Кінцева точка B</th>
+                    <th>Пакети</th>
+                    <th>Байти</th>
                   </tr>
                 </thead>
                 <tbody id="pairs"></tbody>
               </table>
             </div>
-            <h3>TCP/UDP services</h3>
+            <h3>Служби TCP/UDP</h3>
             <p id="serviceNote" class="muted"></p>
             <div id="serviceTable" class="scroll"><table>
-              <thead><tr><th>Transport</th><th>Endpoint A</th><th>Endpoint B</th><th>Packets</th><th>Bytes</th></tr></thead>
+              <thead><tr><th>Транспорт</th><th>Кінцева точка A</th><th>Кінцева точка B</th><th>Пакети</th><th>Байти</th></tr></thead>
               <tbody id="serviceRows"></tbody>
             </table></div>
             <div class="muted" id="providerLabels"></div>
-            <h3>Observed DNS names</h3>
+            <h3>Зафіксовані DNS-імена</h3>
             <p class="muted" id="dnsNote"></p>
             <div id="dnsTable" class="scroll" hidden><table>
-              <thead><tr><th>Client</th><th>Address</th><th>Name</th><th>Answer time</th><th>TTL</th><th>Matched traffic</th></tr></thead>
+              <thead><tr><th>Клієнт</th><th>Адреса</th><th>Ім’я</th><th>Час відповіді</th><th>TTL</th><th>Час відповідного трафіку</th></tr></thead>
               <tbody id="dnsLabels"></tbody>
             </table></div>
           </div>
@@ -150,25 +151,25 @@
       </section>
       <section id="dissectorView" hidden>
         <div class="heading">
-          <h1>Packet dissector</h1>
+          <h1>Дисектор пакетів</h1>
         </div>
         <article id="dissectorCaptureSource">
           <div class="panelHead">
-            <h2>Inspect packets</h2>
+            <h2>Перегляд пакетів</h2>
             <div class="actions">
-              <a href="#reports">Browse reports</a>
-              <button id="openCaptureFile" type="button" class="primary">Open capture file</button>
+              <a href="#reports">До звітів</a>
+              <button id="openCaptureFile" type="button" class="primary">Відкрити файл захоплення</button>
               <input id="dissectorCaptureFile" type="file" accept=".pcap,.pcapng,.cap" hidden />
             </div>
           </div>
         </article>
         <article>
           <form id="dissectForm">
-            <label for="frameHex">Ethernet frame (hex)</label>
-            <p id="frameHexHelp" class="muted">Paste two hexadecimal digits per byte. Spaces and line breaks are accepted.</p>
+            <label for="frameHex">Кадр Ethernet у шістнадцятковому форматі</label>
+            <p id="frameHexHelp" class="muted">Вставте по дві шістнадцяткові цифри на байт. Можна використовувати пробіли й переноси рядків.</p>
             <textarea id="frameHex" rows="5" required spellcheck="false" aria-describedby="frameHexHelp" aria-errormessage="dissectStatus"></textarea>
             <div class="actions">
-              <button id="dissectButton" class="primary">Dissect frame</button>
+              <button id="dissectButton" class="primary">Декодувати кадр</button>
             </div>
           </form>
         </article>
@@ -180,36 +181,36 @@
       <div class="packet-headers"></div>
       <article class="packet-payload" hidden>
         <div class="panelHead">
-          <h2>TCP payload</h2>
+          <h2>Корисне навантаження TCP</h2>
           <span data-payload-size class="unit"></span>
         </div>
         <div data-payload-text hidden>
-          <h3>UTF-8 text</h3>
+          <h3>Текст UTF-8</h3>
           <pre></pre>
         </div>
         <div data-payload-hex hidden>
-          <h3>Hexadecimal</h3>
+          <h3>Шістнадцятковий запис</h3>
           <pre></pre>
         </div>
       </article>
     </template>
     <dialog id="reportPacketsDialog" aria-labelledby="reportPacketsTitle">
       <div class="panelHead">
-        <h2 id="reportPacketsTitle">Inspect packets</h2>
-        <button type="button" data-close autofocus>Close</button>
+        <h2 id="reportPacketsTitle">Перегляд пакетів</h2>
+        <button type="button" data-close autofocus>Закрити</button>
       </div>
       <p id="packetReportName" class="muted"></p>
       <p id="packetPageStatus" class="muted" role="status"></p>
-      <button id="importOriginalCapture" type="button" class="primary" hidden>Import original capture</button>
+      <button id="importOriginalCapture" type="button" class="primary" hidden>Імпортувати вихідний файл</button>
       <input id="originalCaptureFile" type="file" accept=".pcap,.pcapng,.cap" hidden />
       <div class="scroll packet-list" id="packetList" hidden>
         <table>
           <thead>
             <tr>
-              <th scope="col">Packet</th>
-              <th scope="col">Captured at</th>
-              <th scope="col">Link type</th>
-              <th scope="col">Captured bytes</th>
+              <th scope="col">Пакет</th>
+              <th scope="col">Час захоплення</th>
+              <th scope="col">Тип канального рівня</th>
+              <th scope="col">Захоплені байти</th>
             </tr>
           </thead>
           <tbody id="packetRows"></tbody>
@@ -217,32 +218,54 @@
       </div>
       <div class="pager" id="packetPager" hidden>
         <span class="unit" id="packetPageRange" aria-live="polite"></span>
-        <button type="button" id="previousPackets">Previous</button>
-        <button type="button" id="nextPackets">Next</button>
+        <button type="button" id="previousPackets">Назад</button>
+        <button type="button" id="nextPackets">Далі</button>
         <form id="packetJump">
-          <label for="packetNumber">Packet number</label>
+          <label for="packetNumber">Номер пакета</label>
           <input id="packetNumber" type="number" min="1" required />
-          <button>Go to packet</button>
+          <button>Перейти до пакета</button>
         </form>
       </div>
       <section id="reportFrame" hidden>
         <div class="panelHead">
           <h3 id="reportFrameTitle"></h3>
-          <a id="downloadFrame" download hidden>Download frame</a>
+          <a id="downloadFrame" download hidden>Завантажити кадр</a>
         </div>
         <p id="reportFrameStatus" class="muted" role="status"></p>
         <div id="reportDissection" class="packet-results" hidden></div>
         <details id="reportFrameBytes" hidden>
-          <summary>Frame bytes</summary>
+          <summary>Байти кадру</summary>
           <p id="framePreviewLimit" class="muted" hidden></p>
           <pre></pre>
         </details>
       </section>
     </dialog>
+    <dialog id="httpDialog" aria-labelledby="httpTitle">
+      <div class="panelHead">
+        <h2 id="httpTitle">HTTP-транзакції</h2>
+        <button type="button" data-close autofocus>Закрити</button>
+      </div>
+      <p id="httpReportName" class="muted"></p>
+      <p id="httpStatus" class="muted" role="status"></p>
+      <div id="httpList" class="scroll packet-list" hidden>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Запит</th>
+              <th scope="col">Клієнт → сервер</th>
+              <th scope="col" aria-label="Стан відповіді">Стан</th>
+              <th scope="col" aria-label="Затримка відповіді">Затримка</th>
+            </tr>
+          </thead>
+          <tbody id="httpRows"></tbody>
+        </table>
+      </div>
+      <section id="httpMessages" aria-label="Вибрана транзакція" hidden></section>
+    </dialog>
     <dialog id="comparison" aria-labelledby="comparisonTitle">
       <div class="panelHead">
-        <h2 id="comparisonTitle">Report comparison</h2>
-        <button type="button" data-close autofocus>Close</button>
+        <h2 id="comparisonTitle">Порівняння звітів</h2>
+        <button type="button" data-close autofocus>Закрити</button>
       </div>
       <p id="compareStatus" role="status"></p>
       <section id="compareResult" hidden>
@@ -252,7 +275,7 @@
           <table>
             <thead>
               <tr>
-                <th>Metric</th>
+                <th>Показник</th>
                 <th>A</th>
                 <th>B</th>
                 <th>B − A</th>
@@ -261,35 +284,35 @@
             <tbody id="compareMetrics"></tbody>
           </table>
         </div>
-        <h3>Captured bytes per second</h3>
+        <h3>Захоплені байти за секунду</h3>
         <p class="muted" id="compareChartNote"></p>
         <div class="plot">
           <canvas
             id="compareChart"
-            aria-label="Captured bytes per one-second bucket against elapsed time"
+            aria-label="Захоплені байти за секунду від початку запису"
           ></canvas>
         </div>
       </section>
     </dialog>
-    <dialog id="editor">
+    <dialog id="editor" aria-labelledby="editorTitle">
       <form id="editForm">
-        <h2>Edit report</h2>
-        <label for="editTitle">Title</label><input id="editTitle" maxlength="160" />
-        <label for="editNotes">Notes</label
+        <h2 id="editorTitle">Редагування звіту</h2>
+        <label for="editTitle">Назва</label><input id="editTitle" maxlength="160" />
+        <label for="editNotes">Нотатки</label
         ><textarea id="editNotes" rows="4" maxlength="4000"></textarea>
         <div class="actions">
-          <button type="button" data-close>Cancel</button
-          ><button class="primary">Save changes</button>
+          <button type="button" data-close>Скасувати</button
+          ><button class="primary">Зберегти зміни</button>
         </div>
       </form>
     </dialog>
-    <dialog id="confirm">
+    <dialog id="confirm" aria-labelledby="confirmTitle">
       <form id="deleteForm">
-        <h2>Delete report?</h2>
+        <h2 id="confirmTitle">Видалити звіт?</h2>
         <p id="deleteMessage"></p>
         <div class="actions">
-          <button type="button" data-close autofocus>Cancel</button
-          ><button class="destructive">Delete report</button>
+          <button type="button" data-close autofocus>Скасувати</button
+          ><button class="destructive">Видалити звіт</button>
         </div>
       </form>
     </dialog>

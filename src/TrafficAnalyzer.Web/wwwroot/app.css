@@ -266,6 +266,9 @@ button:disabled {
 .scroll {
   overflow-x: auto;
 }
+.report-list {
+  min-width: 34rem;
+}
 table {
   border-collapse: collapse;
   width: 100%;
@@ -298,6 +301,7 @@ tr.selected {
   justify-content: flex-end;
 }
 .pager {
+  flex-wrap: wrap;
   margin-top: 14px;
 }
 .panelHead h2,
@@ -487,7 +491,8 @@ td .resolveHost {
   margin-top: 16px;
 }
 .packet-results pre,
-#reportFrameBytes pre {
+#reportFrameBytes pre,
+#httpMessages pre {
   margin: 8px 0 0;
   padding: 11px;
   max-height: 17rem;
@@ -502,12 +507,14 @@ td .resolveHost {
 #detail .actions {
   flex-wrap: wrap;
 }
-#reportPacketsDialog {
+#reportPacketsDialog,
+#httpDialog {
   width: min(980px, 94vw);
   max-height: 88vh;
   overflow-y: auto;
 }
-#packetPageStatus:empty {
+#packetPageStatus:empty,
+#httpStatus:empty {
   margin: 0;
 }
 #importOriginalCapture {
@@ -559,4 +566,46 @@ td .resolveHost {
 }
 #reportFrameBytes summary {
   cursor: pointer;
+}
+
+#httpList th,
+#httpList td {
+  white-space: normal;
+}
+#httpList td {
+  overflow-wrap: anywhere;
+}
+#httpRows button {
+  max-width: 320px;
+  overflow-wrap: break-word;
+}
+#httpRows td:nth-child(2) {
+  overflow-wrap: break-word;
+}
+@media (max-width: 520px) {
+  #httpList th,
+  #httpList td {
+    padding-inline: 4px;
+  }
+}
+#httpMessages {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 275px), 1fr));
+  align-items: start;
+  gap: 16px;
+  margin-top: 16px;
+}
+#httpMessages h3 {
+  margin: 0;
+}
+.http-message-line {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.http-frame-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
 }

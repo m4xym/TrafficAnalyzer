@@ -16,7 +16,7 @@ function navigate() {
     else link.removeAttribute('aria-current');
   }
   if (current === 'reports') reports.load();
-  else reports.closePackets();
+  else reports.closeInspectors();
 }
 window.addEventListener('hashchange', navigate);
 setupDissector();

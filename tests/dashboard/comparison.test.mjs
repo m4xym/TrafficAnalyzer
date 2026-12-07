@@ -18,7 +18,7 @@ const capture = {
 test('equal measurements have zero differences', () => {
   const rows = comparisonRows(capture, structuredClone(capture));
   assert.ok(rows.every((row) => row.delta === 0));
-  assert.equal(rows.find((row) => row.label === 'Average byte rate').a, 138.5);
+  assert.equal(rows.find((row) => row.label === 'Середня швидкість трафіку').a, 138.5);
 });
 test('missing analysis, empty captures and instantaneous captures', () => {
   const b = {

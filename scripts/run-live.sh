@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build as the developer. The transient service receives the packet-socket capability.
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 web="$root/src/TrafficAnalyzer.Web"
 dotnet_bin=$(command -v dotnet)

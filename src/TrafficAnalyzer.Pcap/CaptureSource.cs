@@ -58,6 +58,15 @@ public static class CaptureFile
         return result;
     }
 
+    public static HttpCaptureAnalysis ReadHttpTransactions(string path, CancellationToken cancellation)
+    {
+        var analyzer = new HttpCaptureAnalyzer();
+        Visit(path, cancellation, (number, packet) =>
+            !FrameDecoder.TryReadTcp((int)packet.Device.LinkType, packet.Data, out var tcp) ||
+            analyzer.Add(tcp, new(number, packet.Header.Timeval.Date)));
+        return analyzer.Finish(cancellation);
+    }
+
     private static CapturePacketInfo Describe(long number, PacketCapture packet) =>
         new(number, packet.Header.Timeval.Date, packet.Data.Length, packet.Device.LinkType.ToString());
 

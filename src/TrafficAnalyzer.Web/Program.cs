@@ -112,6 +112,7 @@ app.MapGet("/api/reports/{id:guid}", IResult (Guid id, ReportDb db) =>
     db.Reports.Find(id) is { } report ? Results.Ok(report) : Results.NotFound());
 app.MapGet("/api/reports/{id:guid}/packets", ReportPackets.List);
 app.MapGet("/api/reports/{id:guid}/packets/{number:long}", ReportPackets.Read);
+app.MapGet("/api/reports/{id:guid}/http-transactions", ReportPackets.HttpTransactions);
 
 app.MapPatch("/api/reports/{id:guid}", ReportEdits.Update);
 app.MapDelete("/api/reports/{id:guid}", ReportEdits.Delete);

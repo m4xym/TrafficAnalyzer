@@ -211,6 +211,57 @@ public class ApiTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ReadsHttpTransactionsFromRetainedCaptures(bool pcapng)
+    {
+        byte[] Frame(uint sequence, TcpFlags flags, string payload = "", bool fromServer = false)
+        {
+            byte[] frame = TcpFrame()[..54];
+            if (fromServer)
+            {
+                byte[] source = frame[26..30];
+                frame.AsSpan(30, 4).CopyTo(frame.AsSpan(26));
+                source.CopyTo(frame, 30);
+            }
+            BinaryPrimitives.WriteUInt16BigEndian(frame.AsSpan(16), (ushort)(40 + payload.Length));
+            BinaryPrimitives.WriteUInt16BigEndian(frame.AsSpan(34), fromServer ? (ushort)8091 : (ushort)53142);
+            BinaryPrimitives.WriteUInt16BigEndian(frame.AsSpan(36), fromServer ? (ushort)53142 : (ushort)8091);
+            BinaryPrimitives.WriteUInt32BigEndian(frame.AsSpan(38), sequence);
+            frame[47] = (byte)flags;
+            return [.. frame, .. System.Text.Encoding.ASCII.GetBytes(payload)];
+        }
+
+        const string request = "POST /orders HTTP/1.1\r\nContent-Length: 24\r\n\r\norder_id=42 action=check";
+        const string response = "HTTP/1.0 200 OK\r\nContent-Length: 35\r\n\r\naccepted: order_id=42 action=check\n";
+        byte[] capture = SampleCapture([
+            Frame(1000, TcpFlags.Syn),
+            Frame(9000, TcpFlags.Syn | TcpFlags.Ack, fromServer: true),
+            Frame(1021, TcpFlags.Ack, request[20..]),
+            Frame(1001, TcpFlags.Ack, request[..20]),
+            Frame(9001, TcpFlags.Ack, response[..22], fromServer: true),
+            Frame(9023, TcpFlags.Ack, response[22..], fromServer: true),
+        ], pcapng);
+
+        using var host = OpenHost();
+        using var client = host.CreateClient();
+        using var content = new ByteArrayContent(capture);
+        using var uploaded = await client.PostAsync("/api/captures/import", content);
+        uploaded.EnsureSuccessStatusCode();
+        var report = (await uploaded.Content.ReadFromJsonAsync<SavedReport>())!;
+        var http = await client.GetFromJsonAsync<HttpCaptureAnalysis>($"/api/reports/{report.Id}/http-transactions");
+        var transaction = Assert.Single(http!.Transactions);
+        Assert.True(transaction.Complete);
+        Assert.Equal((ushort)8091, transaction.Server.Port);
+        Assert.Equal("/orders", transaction.Request.Target);
+        Assert.Equal(new long[] { 3, 4 }, transaction.Request.Details.Packets);
+        Assert.Equal(200, transaction.Response!.StatusCode);
+        Assert.Equal("accepted: order_id=42 action=check\n", transaction.Response.Details.BodyText);
+        Assert.Equal(new long[] { 5, 6 }, transaction.Response.Details.Packets);
+        Assert.Equal(1000d, transaction.ResponseDelayMs);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task RetainsImportedCaptureAndInspectsPacketsAcrossRestarts(bool pcapng)
     {
         byte[] first = TcpFrame();

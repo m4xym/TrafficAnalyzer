@@ -55,7 +55,7 @@ public static class FrameDecoder
         }
 
         var tcp = new TcpHeader(U16(segment), U16(segment[2..]), U32(segment[4..]), U32(segment[8..]),
-            (TcpFlags)(((segment[12] & 1) << 8) | segment[13]), U16(segment[14..]), U16(segment[16..]),
+            Flags(segment), U16(segment[14..]), U16(segment[16..]),
             U16(segment[18..]), segment[..tcpLength].ToArray());
         var payload = segment[tcpLength..];
         return new(status)
@@ -72,11 +72,42 @@ public static class FrameDecoder
         session.Record(packet.Header.Timeval.Date, packet.Data.Length,
             Decode((int)packet.Device.LinkType, packet.Data));
 
-    // Link type numbers returned by libpcap. Unrecognized encapsulations still count.
     private static FrameInfo Decode(int link, ReadOnlySpan<byte> data)
     {
+        if (!TryGetIp(link, data, out ushort type, out var ip)) return default;
+        ReadIp(type, ip, out var parsedIp);
+        if (parsedIp is not { } layout) return default;
+
+        bool ipv6 = type == Ipv6Type;
+        var (source, destination) = Addresses(ip, ipv6);
+        var frame = new FrameInfo(Protocol(layout.Protocol, ipv6), source, destination);
+        if (layout.FragmentOffset != 0) return frame;
+        int end = Math.Min(ip.Length, layout.PacketLength);
+        return WithPorts(frame, ip[layout.HeaderLength..end], !layout.MoreFragments);
+    }
+
+    internal static bool TryReadTcp(int link, ReadOnlySpan<byte> data, out TcpSegment tcp)
+    {
+        tcp = default;
+        if (!TryGetIp(link, data, out ushort type, out var ip)) return false;
+        ReadIp(type, ip, out var parsedIp);
+        if (parsedIp is not { Protocol: 6, FragmentOffset: 0, MoreFragments: false } layout) return false;
+
+        var segment = ip[layout.HeaderLength..Math.Min(ip.Length, layout.PacketLength)];
+        if (ReadTcpHeaderLength(segment, out int header) != PacketStatus.Complete) return false;
+
+        var (source, destination) = Addresses(ip, type == Ipv6Type);
+        tcp = new(new(source, U16(segment)), new(destination, U16(segment[2..])), U32(segment[4..]),
+            Flags(segment), segment[header..], layout.PacketLength - layout.HeaderLength - header);
+        return true;
+    }
+
+    // Link type numbers returned by libpcap. Unrecognized encapsulations still count in the report.
+    private static bool TryGetIp(int link, ReadOnlySpan<byte> data, out ushort type, out ReadOnlySpan<byte> ip)
+    {
         int offset;
-        ushort type;
+        type = 0;
+        ip = default;
         switch (link)
         {
             case EthernetLinkType when data.Length >= EthernetLength:
@@ -100,20 +131,12 @@ public static class FrameDecoder
                 type = (data[4] >> 4) == 6 ? Ipv6Type : Ipv4Type;
                 break;
             default:
-                return default;
+                return false;
         }
 
-        if (!ReadVlanTags(data, ref offset, ref type)) return default;
-        var ip = data[offset..];
-        ReadIp(type, ip, out var parsedIp);
-        if (parsedIp is not { } layout) return default;
-
-        bool ipv6 = type == Ipv6Type;
-        var (source, destination) = Addresses(ip, ipv6);
-        var frame = new FrameInfo(Protocol(layout.Protocol, ipv6), source, destination);
-        if (layout.FragmentOffset != 0) return frame;
-        int end = Math.Min(ip.Length, layout.PacketLength);
-        return WithPorts(frame, ip[layout.HeaderLength..end], !layout.MoreFragments);
+        if (!ReadVlanTags(data, ref offset, ref type)) return false;
+        ip = data[offset..];
+        return true;
     }
 
     private static bool ReadVlanTags(ReadOnlySpan<byte> data, ref int offset, ref ushort type)
@@ -219,6 +242,8 @@ public static class FrameDecoder
 
     private static ushort U16(ReadOnlySpan<byte> bytes) => BinaryPrimitives.ReadUInt16BigEndian(bytes);
     private static uint U32(ReadOnlySpan<byte> bytes) => BinaryPrimitives.ReadUInt32BigEndian(bytes);
+    private static TcpFlags Flags(ReadOnlySpan<byte> segment) =>
+        (TcpFlags)(((segment[12] & 1) << 8) | segment[13]);
     private static string Mac(ReadOnlySpan<byte> bytes) => BitConverter.ToString(bytes.ToArray()).Replace('-', ':');
     private static string Address(ReadOnlySpan<byte> bytes) => new IPAddress(bytes).ToString();
     private static (string Source, string Destination) Addresses(ReadOnlySpan<byte> ip, bool ipv6) => ipv6

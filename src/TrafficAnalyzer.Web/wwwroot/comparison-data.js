@@ -30,12 +30,13 @@ export function comparisonRows(a, b) {
   const left = metrics(a),
     right = metrics(b);
   const fields = [
-    ['Duration', 's'],
-    ['Packets', ''],
-    ['Captured bytes', 'B'],
-    ['Average packet rate', 'pkt/s'],
-    ['Average byte rate', 'B/s'],
-    ...['TCP', 'UDP', 'ICMP', 'Other'].map((name) => [name + ' packet share', '%']),
+    ['Тривалість', 'с'],
+    ['Пакети', ''],
+    ['Захоплені байти', 'Б'],
+    ['Середня частота пакетів', 'пак./с'],
+    ['Середня швидкість трафіку', 'Б/с'],
+    ...['TCP', 'UDP', 'ICMP'].map((name) => ['Частка пакетів ' + name, '%']),
+    ['Частка інших пакетів', '%'],
   ];
   return fields.map(([label, unit], i) => ({
     label,

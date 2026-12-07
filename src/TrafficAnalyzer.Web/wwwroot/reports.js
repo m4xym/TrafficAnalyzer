@@ -1,14 +1,10 @@
 import { showEndpointLabels } from './endpoint-labels.js';
-import { api, bytes, date, el, json, notice, number } from './ui.js';
+import { api, bytes, date, el, json, notice, number, plural, socketLabel } from './ui.js';
 import { chart } from './chart.js';
 
 import { setupComparison } from './comparison.js';
 import { setupReportPackets } from './report-packets.js';
-
-function socketLabel(endpoint, service) {
-  const address = endpoint.address.includes(':') ? '[' + endpoint.address + ']' : endpoint.address;
-  return address + ':' + endpoint.port + (service ? ' · ' + service : '');
-}
+import { setupHttpTransactions } from './http-transactions.js';
 
 export function setupReports() {
   let offset = 0,
@@ -18,6 +14,7 @@ export function setupReports() {
     timeline = [];
   const comparison = setupComparison();
   const packets = setupReportPackets();
+  const http = setupHttpTransactions(packets.open);
   const capturePickers = [
     { button: el('import'), input: el('file'), inspect: false },
     { button: el('openCaptureFile'), input: el('dissectorCaptureFile'), inspect: true },
@@ -35,18 +32,21 @@ export function setupReports() {
     el('activityTable').hidden = !findings.length;
     const rows = el('activityRows');
     rows.replaceChildren();
-    const description = activity == null ? 'Reimport the capture to evaluate activity rules.'
-      : findings.length ? 'Showing ' + findings.length + ' of ' + activity.matchingWindows + ' matching windows.'
-      : 'No TCP fan-out rule matched.';
+    const description = activity == null ? 'Повторно імпортуйте файл захоплення, щоб перевірити правила активності.'
+      : findings.length
+        ? 'Хвилини зі збігами · ' + number(findings.length) + ' із ' + number(activity.matchingWindows)
+        : 'Підозрілих серій TCP SYN не виявлено.';
     el('activitySummary').textContent = description +
-      (activity?.trackingLimited ? ' Tracking limit reached; coverage is partial.' : '');
+      (activity?.trackingLimited ? ' Дані неповні через ліміт відстеження.' : '');
     for (const f of findings) {
       const row = rows.insertRow();
       const hosts = f.pattern === 'host-fanout';
-      for (const value of [hosts ? 'Many hosts on one port' : 'Many ports on one host',
-        f.source, hosts ? 'TCP port ' + f.port : f.target,
-        f.distinctCount + (f.countCapped ? '+' : '') + (hosts ? ' hosts' : ' ports'),
-        new Date(f.minuteUtc).toISOString().slice(0, 19).replace('T', ' ')]) cell(row, value);
+      const count = f.distinctCount;
+      const targets = hosts ? plural(count, 'вузол', 'вузли', 'вузлів') : plural(count, 'порт', 'порти', 'портів');
+      for (const value of [hosts ? 'Багато вузлів на одному порту' : 'Багато портів на одному вузлі',
+        f.source, hosts ? 'Порт TCP ' + f.port : f.target,
+        number(count) + (f.countCapped ? '+' : '') + ' ' + targets,
+        date(f.minuteUtc, { timeZone: 'UTC' })]) cell(row, value);
     }
   }
   function plot() {
@@ -54,8 +54,12 @@ export function setupReports() {
     const start = timeline[0]?.[0] ?? 0;
     chart(el('history'), timeline, start, (timeline.at(-1)?.[0] ?? start) + 1000, true);
   }
+  function closeInspectors() {
+    packets.close();
+    http.close();
+  }
   function show(report) {
-    if (selected?.id !== report?.id) packets.close();
+    if (selected?.id !== report?.id) closeInspectors();
     selected = report;
     el('detail').hidden = !report;
     for (const row of el('rows').rows)
@@ -65,7 +69,7 @@ export function setupReports() {
     el('meta').textContent = [
       report.interfaceName,
       date(report.startedUtc),
-      number(report.packets) + ' packets',
+      number(report.packets) + ' ' + plural(report.packets, 'пакет', 'пакети', 'пакетів'),
       bytes(report.capturedBytes),
       report.filter,
     ]
@@ -84,7 +88,7 @@ export function setupReports() {
     el('protocols').replaceChildren();
     for (const [key, value] of Object.entries(a.protocolPackets)) {
       const badge = document.createElement('span');
-      badge.textContent = key.toUpperCase() + '  ' + number(value);
+      badge.textContent = (key === 'other' ? 'ІНШІ' : key.toUpperCase()) + '  ' + number(value);
       el('protocols').append(badge);
     }
     timeline = a.timeline.map((p) => [p.unixSecond * 1000, p.capturedBytes]);
@@ -97,17 +101,17 @@ export function setupReports() {
       cell(row, number(pair.packets));
       cell(row, number(pair.capturedBytes));
     }
-    if (!a.topConversations.length) cell(el('pairs').insertRow(), 'No IP conversations');
+    if (!a.topConversations.length) cell(el('pairs').insertRow(), 'Обміну між IP-адресами не зафіксовано.');
 
     const flows = a.transportConversations;
     const table = el('serviceRows');
     table.replaceChildren();
     el('serviceTable').hidden = !flows?.length;
     el('serviceNote').textContent = flows == null
-      ? 'This report has no port data. Reimport the original capture to see service hints.'
+      ? 'У звіті немає даних про порти. Імпортуйте вихідний файл захоплення, щоб переглянути назви служб.'
       : flows.length
-        ? 'Top endpoint pairs by captured bytes. Names are conventional port assignments from the analyzer host.'
-        : 'No readable TCP or UDP headers in this capture.';
+        ? 'Найактивніші пари кінцевих точок за обсягом трафіку. Назви служб відповідають типовим призначенням портів на сервері аналізатора.'
+        : 'У файлі захоплення немає доступних для декодування заголовків TCP або UDP.';
     for (const flow of flows || []) {
       const row = table.insertRow();
       cell(row, flow.transport.toUpperCase());
@@ -161,7 +165,7 @@ export function setupReports() {
       el('prev').disabled = !offset;
       el('next').disabled = page.length <= pageSize;
       el('pageLabel').textContent = page.length
-        ? offset + 1 + '–' + (offset + Math.min(pageSize, page.length))
+        ? number(offset + 1) + '–' + number(offset + Math.min(pageSize, page.length))
         : '';
     } catch (e) {
       if (token === listRequest) notice(e.message);
@@ -185,9 +189,9 @@ export function setupReports() {
   async function importCapture(file, inspect) {
     for (const { button } of capturePickers) button.disabled = true;
     packets.close();
-    notice('Importing capture…');
+    notice('Імпорт захоплення…');
     try {
-      if (file.size > 512 * 1024 * 1024) throw new Error('Choose a capture up to 512 MiB.');
+      if (file.size > 512 * 1024 * 1024) throw new Error('Виберіть файл захоплення розміром до 512 МіБ.');
       const report = await api('captures/import?name=' + encodeURIComponent(file.name), {
         method: 'POST',
         body: file,
@@ -217,12 +221,15 @@ export function setupReports() {
   };
   el('remove').onclick = () => {
     el('deleteMessage').textContent =
-      'Permanently delete “' + name(selected) + '” from report history?' +
-      (selected.hasCapture ? ' This also deletes the saved capture file.' : '');
+      'Остаточно видалити звіт «' + name(selected) + '»?' +
+      (selected.hasCapture ? ' Збережений файл захоплення також буде видалено.' : '');
     el('confirm').showModal();
   };
   el('inspectPackets').onclick = () => {
     if (selected) packets.open(selected);
+  };
+  el('inspectHttp').onclick = () => {
+    if (selected) http.open(selected);
   };
   for (const button of document.querySelectorAll('[data-close]'))
     button.onclick = () => button.closest('dialog').close();
@@ -260,5 +267,5 @@ export function setupReports() {
       show(null);
     });
   new ResizeObserver(plot).observe(el('history').parentElement);
-  return { load, saved, closePackets: packets.close };
+  return { load, saved, closeInspectors };
 }

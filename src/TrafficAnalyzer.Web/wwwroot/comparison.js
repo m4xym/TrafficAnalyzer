@@ -1,10 +1,10 @@
-import { api, date, el } from './ui.js';
+import { api, date, el, locale } from './ui.js';
 import { comparisonRows, timeline } from './comparison-data.js';
 
-const format = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 7 });
+const format = new Intl.NumberFormat(locale, { maximumSignificantDigits: 7 });
 function value(n, unit, signed = false) {
   if (n == null) return '—';
-  const suffix = signed && unit === '%' ? ' pp' : unit ? ' ' + unit : '';
+  const suffix = signed && unit === '%' ? ' в. п.' : unit ? ' ' + unit : '';
   return (signed && n > 0 ? '+' : '') + format.format(n) + suffix;
 }
 
@@ -27,7 +27,7 @@ function overlay(canvas, series) {
   const x = (n) => left + ((right - left) * n) / end;
   const y = (n) => bottom - ((bottom - top) * n) / max;
   ctx.font = '11px monospace';
-  const compact = new Intl.NumberFormat(undefined, { notation: 'compact' });
+  const compact = new Intl.NumberFormat(locale, { notation: 'compact' });
   for (let i = 0; i <= 4; i++) {
     const n = (max * i) / 4;
     ctx.strokeStyle = '#dbe5de';
@@ -38,9 +38,9 @@ function overlay(canvas, series) {
     ctx.fillStyle = '#50645b';
     ctx.fillText(compact.format(n), 2, y(n) + 3);
   }
-  ctx.fillText('0 s', left, h - 4);
+  ctx.fillText('0 с', left, h - 4);
   ctx.textAlign = 'right';
-  ctx.fillText(format.format(end) + ' s', right, h - 4);
+  ctx.fillText(format.format(end) + ' с', right, h - 4);
   series.forEach((line, i) => {
     ctx.strokeStyle = i === 0 ? '#07654c' : '#8346a2';
     ctx.lineWidth = i === 0 ? 3 : 2;
@@ -58,9 +58,9 @@ export function setupComparison() {
     series = [];
   function update() {
     el('compareCount').textContent = [
-      'Select report A, then B',
-      'A selected · choose B',
-      '2 of 2 selected',
+      'Виберіть звіт A, потім B',
+      'Звіт A вибрано · виберіть B',
+      'Вибрано обидва звіти',
     ][ids.size];
     el('clearCompare').disabled = ids.size === 0;
     el('compare').disabled = ids.size !== 2;
@@ -84,7 +84,7 @@ export function setupComparison() {
   el('compare').onclick = async () => {
     const token = ++request;
     el('compareResult').hidden = true;
-    el('compareStatus').textContent = 'Loading reports…';
+    el('compareStatus').textContent = 'Завантаження звітів…';
     dialog.showModal();
     try {
       const reports = await Promise.all([...ids].map((id) => api('reports/' + id)));
@@ -108,16 +108,16 @@ export function setupComparison() {
       series = reports.map(timeline);
       const missing = series.flatMap((line, i) => (line.length ? [] : [i ? 'B' : 'A']));
       el('compareChartNote').textContent =
-        'Elapsed seconds · A solid, B dashed.' +
-        (missing.length ? ' No timeline for ' + missing.join(' or ') + '.' : '');
+        'Час від початку захоплення, с · A — суцільна лінія, B — пунктирна.' +
+        (missing.length ? ' Немає часового ряду для ' + missing.join(' і ') + '.' : '');
       el('compareChart').parentElement.hidden = missing.length === 2;
       el('compareStatus').textContent =
-        'Differences are B minus A. Protocol shares use percentage points. A dash means unavailable.';
+        'Різницю часток протоколів наведено у відсоткових пунктах. Тире позначає недоступне значення.';
       el('compareResult').hidden = false;
       draw();
     } catch (err) {
       if (token === request)
-        el('compareStatus').textContent = 'Could not compare reports. ' + err.message;
+        el('compareStatus').textContent = 'Не вдалося порівняти звіти. ' + err.message;
     }
   };
   return {
@@ -127,7 +127,7 @@ export function setupComparison() {
       box.value = report.id;
       box.setAttribute(
         'aria-label',
-        'Select ' + (report.title || report.interfaceName) + ' for comparison',
+        'Вибрати «' + (report.title || report.interfaceName) + '» для порівняння',
       );
       box.checked = ids.has(report.id);
       box.disabled = ids.size === 2 && !box.checked;

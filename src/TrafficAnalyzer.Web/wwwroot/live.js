@@ -8,20 +8,20 @@ export function setupLive(onSaved) {
     busy = false,
     revision = 0;
   const labels = {
-    unknown: 'Checking status',
-    idle: 'Idle',
-    running: 'Capturing',
-    stopping: 'Stopping',
-    pendingSave: 'Pending save',
+    unknown: 'Перевірка стану…',
+    idle: 'Очікування',
+    running: 'Захоплення триває',
+    stopping: 'Зупинення…',
+    pendingSave: 'Очікує збереження',
   };
   function render() {
     const idle = status.state === 'idle';
     el('state').textContent = labels[status.state];
     el('state').classList.toggle('active', status.state === 'running');
     el('capture').textContent =
-      { running: 'Stop and save', stopping: 'Retry stop', pendingSave: 'Retry save' }[
+      { running: 'Зупинити й зберегти', stopping: 'Повторити зупинення', pendingSave: 'Повторити збереження' }[
         status.state
-      ] || 'Start capture';
+      ] || 'Почати захоплення';
     el('capture').disabled = busy || status.state === 'unknown' || (idle && !el('iface').value);
     el('iface').disabled = el('filter').disabled = busy || !idle;
     el('packets').textContent = previous ? number(previous.packets) : '—';
@@ -40,7 +40,7 @@ export function setupLive(onSaved) {
     const end = previous ? utcTime(previous.sampledUtc) : Date.now();
     chart(el('rate'), samples, end - 60000, end);
     el('plotHint').hidden = samples.some(Boolean);
-    el('plotHint').textContent = idle ? 'Waiting for capture' : 'Waiting for samples';
+    el('plotHint').textContent = idle ? 'Очікування захоплення' : 'Очікування даних';
   }
   function accept(s) {
     if (s.sessionId !== status.sessionId) return;
@@ -96,7 +96,7 @@ export function setupLive(onSaved) {
         const r = await api('captures/' + status.sessionId + '/stop', { method: 'POST' });
         onSaved(r);
         if (!r.hasCapture)
-          notice('The live report was saved as a summary. Check the server log for the PCAP error.');
+          notice('Збережено підсумок захоплення. Помилку запису PCAP наведено в журналі сервера.');
       }
     } catch (e) {
       notice(e.message);
@@ -114,14 +114,14 @@ export function setupLive(onSaved) {
     .withUrl('/hubs/traffic')
     .withAutomaticReconnect()
     .build();
-  function connection(text) {
-    el('connection').textContent = text;
-    el('indicator').classList.toggle('on', text === 'Connected');
+  function connection(connected) {
+    el('connection').textContent = connected ? 'Підключено' : 'Повторне підключення…';
+    el('indicator').classList.toggle('on', connected);
   }
   function lost() {
     previous = null;
     samples.push(null);
-    connection('Reconnecting');
+    connection(false);
     render();
   }
   hub.on('snapshot', (s) => {
@@ -129,7 +129,7 @@ export function setupLive(onSaved) {
   });
   hub.onreconnecting(lost);
   hub.onreconnected(() => {
-    connection('Connected');
+    connection(true);
     sync().catch((e) => notice(e.message));
   });
   hub.onclose(() => {
@@ -140,13 +140,13 @@ export function setupLive(onSaved) {
     try {
       await hub.start();
     } catch {
-      connection('Reconnecting');
+      connection(false);
       setTimeout(connect, 3000);
       return;
     }
     previous = null;
     samples.push(null);
-    connection('Connected');
+    connection(true);
     sync().catch((e) => notice(e.message));
   }
   api('interfaces')
@@ -155,13 +155,13 @@ export function setupLive(onSaved) {
         if (![...el('iface').options].some((o) => o.value === name))
           el('iface').add(new Option(name, name));
       if (!el('iface').value && names.length) el('iface').value = names[0];
-      if (!names.length) throw new Error('No capture interfaces found.');
+      if (!names.length) throw new Error('Мережевих інтерфейсів для захоплення не знайдено.');
       render();
     })
     .catch(() => {
       el('interfacesNote').hidden = false;
       el('interfacesNote').textContent =
-        'Interfaces unavailable. Check capture permissions or import a file under Reports.';
+        'Мережеві інтерфейси недоступні. Перевірте дозволи на захоплення або імпортуйте файл у розділі «Звіти».';
     });
   sync().catch((e) => notice(e.message));
   connect();
